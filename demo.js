@@ -2,7 +2,7 @@
    Without a server, the admin login only decides which buttons a person sees. It protects no shared data, because every change stays in one browser.
    After that, the devices and any changes are kept only in this browser. */
 {
-const KEY='device-tracker-preview-4',OLD='device-tracker-preview-3';
+const KEY='device-tracker-preview-5',OLD='device-tracker-preview-4';
 const LOCATIONS=['DIP-CTL-Unit-1','DIP-CTL-Unit-2','DIP-CTL-Unit-3','DIP-CTL-Unit-4','DIP-CTL-Unit-5','DIP-CTL-Unit-6','CAL-Unit-1','CAL-Unit-2','CAL-Unit-3','CAL-Unit-4'];
 const $=i=>document.getElementById(i),un=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
 try{for(const k of['device-tracker-demo-1','device-tracker-preview-1','device-tracker-preview-1-admin'])localStorage.removeItem(k)}catch{}
