@@ -2,7 +2,7 @@
    Without a server, the admin login only decides which buttons a person sees. It protects no shared data, because every change stays in one browser.
    After that, the devices and any changes are kept only in this browser. */
 {
-const KEY='device-tracker-preview-2';
+const KEY='device-tracker-preview-3',OLD='device-tracker-preview-2';
 const LOCATIONS=['DIP-CTL-Unit-1','DIP-CTL-Unit-2','DIP-CTL-Unit-3','DIP-CTL-Unit-4','DIP-CTL-Unit-5','DIP-CTL-Unit-6','CAL-Unit-1','CAL-Unit-2','CAL-Unit-3','CAL-Unit-4'];
 const $=i=>document.getElementById(i),un=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
 try{for(const k of['device-tracker-demo-1','device-tracker-preview-1','device-tracker-preview-1-admin'])localStorage.removeItem(k)}catch{}
@@ -22,7 +22,10 @@ const open=D?Promise.resolve():new Promise(done=>{
  const g=$('gate');g.innerHTML='<form><h1>Device tracker</h1><p class="soft">Company staff only. Type the viewing password you were given. If you are the admin, click Log in on the next page.</p><label>Viewing password<input type="password" id="pw" autocomplete="current-password" autocapitalize="none" required></label><p id="pwMsg" class="red" role="alert"></p><button class="main">Open</button></form>';
  $('pw').focus();
  g.querySelector('form').onsubmit=async e=>{e.preventDefault();const b=g.querySelector('button'),m=$('pwMsg');b.disabled=true;m.textContent='';
-  try{const s=await unlock($('pw').value.trim().toLowerCase());D=s.devices;pass=s.admin;keep();setAdmin(false);g.innerHTML='<p style="color:#fff">Loading…</p>';done()}
+  try{const s=await unlock($('pw').value.trim().toLowerCase());D=s.devices;pass=s.admin;
+   /* a newer list was published: keep the devices that were added in this browser */
+   try{const mine=JSON.parse(localStorage.getItem(OLD))?.devices||{};for(const id in mine)D[id]??=mine[id]}catch{}if(keep())try{localStorage.removeItem(OLD);localStorage.removeItem(OLD+'-admin')}catch{}
+   setAdmin(false);g.innerHTML='<p style="color:#fff">Loading…</p>';done()}
   catch(x){m.textContent=x.message==='wrong'?'Wrong password.':'The list could not be loaded. Check the internet connection and try again.';b.disabled=false}};
 });
 const say=(status,o)=>new Response(JSON.stringify(o),{status,headers:{'Content-Type':'application/json'}});
@@ -55,5 +58,5 @@ window.fetch=async(url,o={})=>{
  }
  return say(404,{code:'missing',message:'This part works only on the company server.'});
 };
-$('demoReset').onclick=()=>{try{localStorage.removeItem(KEY);localStorage.removeItem(AKEY)}catch{}location.reload()};
+$('demoReset').onclick=()=>{try{for(const k of[KEY,AKEY,OLD,OLD+'-admin'])localStorage.removeItem(k)}catch{}location.reload()};
 }
