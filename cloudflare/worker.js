@@ -1,6 +1,6 @@
 /* Device tracker: shared saving for the GitHub site. Same rules as server.py in the company version.
    The browser stretches passwords (PBKDF2, 600,000 rounds) before sending them; here they are salted and hashed again. */
-const SITE='https://2114951066-afk.github.io',HOURS=12,ROLES=['admin','editor','viewer'];
+const SITE='https://2114951066-afk.github.io',HOURS=12,DAYS=7,ROLES=['admin','editor','viewer'];
 class Stop extends Error{constructor(s,code,m){super(m);this.s=s;this.code=code}}
 const hex=b=>[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');
 const sha=async s=>hex(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s)));
@@ -33,9 +33,26 @@ function differences(a,b){
  for(const[k,n]of[['misItems','Given Item'],['floorItems','Floor has']])if(JSON.stringify(a[k]||[])!==JSON.stringify(b[k]||[]))out.push(`${n}: ${(b[k]||[]).join(', ')||'nothing'}`);
  if(a.sig?.img!==b.sig?.img)out.push(b.sig?'New signature':'Signature moved to history');return out;
 }
-export default{async fetch(req,env){
+/* a copy of every device, kept in the same database. kind: day (keep 30), hand or restore (keep 20) */
+const stamp=()=>new Date(Date.now()+6*36e5).toISOString().slice(0,19).replace('T','_').replace(/:/g,'');/* Dhaka time */
+const copy=(db,kind)=>{const id=stamp()+(kind==='restore'?'_before-restore':'');return[
+ db.prepare("INSERT OR IGNORE INTO backups SELECT ?,?,?,count(*),coalesce(sum(length(doc)),0),(SELECT value FROM settings WHERE key='locations') FROM devices WHERE deleted=0").bind(id,now(),kind),
+ db.prepare('INSERT OR IGNORE INTO backup_rows SELECT ?,id,doc FROM devices WHERE deleted=0').bind(id),
+ db.prepare("DELETE FROM backups WHERE kind='day' AND id NOT IN(SELECT id FROM backups WHERE kind='day' ORDER BY at DESC LIMIT 30)"),
+ db.prepare("DELETE FROM backups WHERE kind<>'day' AND id NOT IN(SELECT id FROM backups WHERE kind<>'day' ORDER BY at DESC LIMIT 20)"),
+ db.prepare('DELETE FROM backup_rows WHERE backup NOT IN(SELECT id FROM backups)')]};
+/* reads at most n bytes, whatever the request says about its size */
+async function read(req,n){
+ if(+req.headers.get('Content-Length')>n)throw new Stop(413,'large','That is too large.');
+ if(!req.body)return'';const rd=req.body.getReader(),d=new TextDecoder();let got=0,o='';
+ for(;;){const{done,value}=await rd.read();if(done)return o+d.decode();got+=value.length;if(got>n){rd.cancel().catch(()=>{});throw new Stop(413,'large','That is too large.')}o+=d.decode(value,{stream:true})}
+}
+export default{async scheduled(e,env){
+ const t=Math.floor(Date.now()/1000);
+ await env.DB.batch([...copy(env.DB,'day'),env.DB.prepare('DELETE FROM fails WHERE at<?').bind(t-3600),env.DB.prepare('DELETE FROM sessions WHERE seen<? OR made<?').bind(t-HOURS*3600,t-DAYS*86400)]);
+},async fetch(req,env){
  const db=env.DB,url=new URL(req.url),path=url.pathname,method=req.method,origin=req.headers.get('Origin');
- const H={'Access-Control-Allow-Origin':env.SITE||SITE,'Vary':'Origin','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'};
+ const H={'Access-Control-Allow-Origin':env.SITE||SITE,'Vary':'Origin','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'",'Strict-Transport-Security':'max-age=31536000'};
  const say=(s,o)=>new Response(JSON.stringify(o),{status:s,headers:{...H,'Content-Type':'application/json; charset=utf-8'}});
  if(method==='OPTIONS')return new Response(null,{status:204,headers:{...H,'Access-Control-Allow-Methods':'GET, POST, PUT, DELETE','Access-Control-Allow-Headers':'Authorization, Content-Type','Access-Control-Max-Age':'86400'}});
  const one=(q,...a)=>db.prepare(q).bind(...a).first(),run=(q,...a)=>db.prepare(q).bind(...a).run(),all=async(q,...a)=>(await db.prepare(q).bind(...a).all()).results;
@@ -46,47 +63,59 @@ export default{async fetch(req,env){
   let body={};
   if(method!=='GET'){
    if(origin!==(env.SITE||SITE))throw new Stop(403,'origin','This request did not come from the site.');
-   const raw=await req.text();if(raw.length>1e6)throw new Stop(413,'large','That is too large.');
+   const raw=await read(req,2e6);
    try{body=JSON.parse(raw||'{}')}catch{body=null}
    if(!body||typeof body!=='object'||Array.isArray(body))throw new Stop(400,'bad','The request could not be read.');
   }
   /* who is asking */
   const tok=(req.headers.get('Authorization')||'').match(/^Bearer ([0-9a-f]{64})$/)?.[1],key=tok&&await sha(tok),t=Math.floor(Date.now()/1000);
-  let u=null;if(key){u=await one('SELECT u.*,s.seen FROM sessions s JOIN users u ON u.id=s.user WHERE s.token=? AND u.active=1',key);
-   if(u&&t-u.seen>HOURS*3600)u=null;if(u&&t-u.seen>600)await run('UPDATE sessions SET seen=? WHERE token=?',t,key)}
+  const whoQ=db.prepare('SELECT u.*,s.seen,s.made FROM sessions s JOIN users u ON u.id=s.user WHERE s.token=? AND u.active=1 AND s.seen>=? AND s.made>=?').bind(key||'',t-HOURS*3600,t-DAYS*86400);
+  /* the list and the login check go to the database together, in one trip */
+  const start=path==='/api/start',list=start||path==='/api/devices';let u=null,S,rows,since=-1;
+  if(method==='GET'&&(list||path==='/api/me')){
+   if(!start&&/^\d{1,12}$/.test(url.searchParams.get('since')||''))since=+url.searchParams.get('since');
+   const q=[whoQ,db.prepare('SELECT * FROM settings')];if(list)q.push(db.prepare('SELECT * FROM devices WHERE rev>?'+(since<0?' AND deleted=0':'')).bind(since));
+   const r=await db.batch(q);u=r[0].results[0]||null;S=Object.fromEntries(r[1].results.map(x=>[x.key,x.value]));rows=r[2]?.results;
+   if(list&&since>+S.rev){since=-1;rows=await all('SELECT * FROM devices WHERE deleted=0')}
+  }else if(key)u=await whoQ.first();
+  if(u&&t-u.seen>600)await run('UPDATE sessions SET seen=? WHERE token=?',t,key);
   const need=(...roles)=>{if(!u)throw new Stop(401,'login','Log in first.');if(u.must_change)throw new Stop(403,'must_change','Choose a new password first.');if(roles.length&&!roles.includes(u.role))throw new Stop(403,'role','Your login can only view. Ask an admin if you need to change devices.')};
-  const slow=async k=>{const f=await one('SELECT * FROM fails WHERE key=?',k);if(f&&t-f.at<=300&&f.n>=5)throw new Stop(429,'wait','Too many wrong tries. Wait 5 minutes and try again.')};
-  const wrong=k=>run('INSERT INTO fails VALUES(?,1,?) ON CONFLICT(key) DO UPDATE SET n=CASE WHEN ?-at>300 THEN 1 ELSE n+1 END, at=excluded.at',k,t,t);
-  const ip=req.headers.get('CF-Connecting-IP')||'';
+  /* counts a try before it is checked, so many tries sent together cannot slip through */
+  const tries=async(k,max)=>{const no=()=>{throw new Stop(429,'wait','Too many wrong tries. Wait 5 minutes and try again.')},f=await one('SELECT * FROM fails WHERE key=?',k);if(f&&t-f.at<=300&&f.n>=max)no();
+   const n=(await one('INSERT INTO fails VALUES(?1,1,?2) ON CONFLICT(key) DO UPDATE SET n=CASE WHEN ?2-at>300 THEN 1 ELSE n+1 END, at=CASE WHEN ?2-at>300 THEN ?2 ELSE at END RETURNING n',k,t)).n;if(n>max)no()};
+  const addr=req.headers.get('CF-Connecting-IP')||'',ip=addr.includes(':')?addr.split(':').slice(0,4).join(':'):addr;
 
-  if(path==='/api/me')return say(200,{user:u?pub(u):null,setup:false,company:await setting('company'),open:await setting('open_view')==='1'});
+  const meOut=()=>({user:u?pub(u):null,setup:false,company:S.company,open:S.open_view==='1'});
+  if(path==='/api/me'&&method==='GET')return say(200,meOut());
   if(path==='/api/login'&&method==='POST'){
-   const un=text(body.username,40),k='login|'+un.toLowerCase()+'|'+ip;await slow(k);
+   const un=text(body.username,40),k='login|'+un.toLowerCase()+'|'+ip;await tries('ip|'+ip,30);await tries(k,5);
    const x=await one('SELECT * FROM users WHERE username=?',un),ok=await rightPass(body.key,x?x.pass:'00$'+'0'.repeat(64));
-   if(!x||!ok||!x.active){await wrong(k);throw new Stop(403,'wrong','Wrong username or password.')}
+   if(!x||!ok||!x.active){throw new Stop(403,'wrong','Wrong username or password.')}
    const token=rnd(32);
-   await db.batch([db.prepare('DELETE FROM fails WHERE key=? OR at<?').bind(k,t-3600),db.prepare('DELETE FROM sessions WHERE seen<?').bind(t-HOURS*3600),db.prepare('INSERT INTO sessions VALUES(?,?,?)').bind(await sha(token),x.id,t),db.prepare('UPDATE users SET last_login=? WHERE id=?').bind(now(),x.id)]);
-   return say(200,{ok:true,token});
+   await db.batch([db.prepare('DELETE FROM fails WHERE key=? OR at<?').bind(k,t-3600),db.prepare('UPDATE fails SET n=n-1 WHERE key=?').bind('ip|'+ip),db.prepare('DELETE FROM sessions WHERE seen<?').bind(t-HOURS*3600),db.prepare('INSERT INTO sessions(token,user,seen,made) VALUES(?,?,?,?)').bind(await sha(token),x.id,t,t),db.prepare('UPDATE users SET last_login=? WHERE id=?').bind(now(),x.id)]);
+   await log(x.name,'Login','Logged in');return say(200,{ok:true,token});
   }
   if(path==='/api/logout'&&method==='POST'){if(key)await run('DELETE FROM sessions WHERE token=?',key);return say(200,{ok:true})}
   if(path==='/api/password'&&method==='POST'){
-   if(!u)throw new Stop(401,'login','Log in first.');const k='pass|'+u.id+'|'+ip;await slow(k);
-   if(!await rightPass(body.old,u.pass)){await wrong(k);throw new Stop(403,'wrong','The present password is wrong.')}
+   if(!u)throw new Stop(401,'login','Log in first.');const k='pass|'+u.id+'|'+ip;await tries(k,5);
+   if(!await rightPass(body.old,u.pass)){throw new Stop(403,'wrong','The present password is wrong.')}
    if(passKey(body.new)===body.old)throw new Stop(400,'password','Choose a different password from the present one.');
-   await db.batch([db.prepare('UPDATE users SET pass=?,must_change=0 WHERE id=?').bind(await hashPass(body.new),u.id),db.prepare('DELETE FROM sessions WHERE user=? AND token<>?').bind(u.id,key)]);
+   await db.batch([db.prepare('UPDATE users SET pass=?,must_change=0 WHERE id=?').bind(await hashPass(body.new),u.id),db.prepare('DELETE FROM sessions WHERE user=? AND token<>?').bind(u.id,key),db.prepare('DELETE FROM fails WHERE key=?').bind(k)]);
    await log(u.name,'Users','Changed own password');return say(200,{ok:true});
   }
-  if(path==='/api/devices'&&method==='GET'){
-   const S=Object.fromEntries((await all('SELECT * FROM settings')).map(r=>[r.key,r.value])),guest=!u&&S.open_view==='1';if(!guest)need();
-   const rev=+S.rev;let since=/^-?\d{1,12}$/.test(url.searchParams.get('since')||'')?+url.searchParams.get('since'):-1;if(since>rev)since=-1;
-   const rows=since===rev?[]:await all('SELECT * FROM devices WHERE rev>? AND rev<=?'+(since<0?' AND deleted=0':''),since,rev);
+  if(list&&method==='GET'){
+   const guest=!u&&S.open_view==='1';
+   if(start&&!guest&&(!u||u.must_change))return say(200,{me:meOut()});
+   if(!guest)need();
    const items=rows.filter(r=>!r.deleted).map(r=>({v:r.v,doc:JSON.parse(r.doc)}));
-   if(guest)for(const x of items){x.doc.past=[];if(x.doc.sig)x.doc.sig.img=''}
-   return say(200,{rev,guest,full:since<0,items,gone:rows.filter(r=>r.deleted).map(r=>r.id),locations:JSON.parse(S.locations),company:S.company});
+   /* visitors get the list only: no history, no earlier holders, no signatures */
+   if(guest)for(const x of items){x.doc.past=[];x.doc.hist=[];if(x.doc.sig)x.doc.sig.img=''}
+   const devices={rev:+S.rev,guest,full:since<0,items,gone:since<0?[]:rows.filter(r=>r.deleted).map(r=>r.id),locations:JSON.parse(S.locations),company:S.company};
+   return say(200,start?{me:meOut(),devices}:devices);
   }
   let m=path.match(/^\/api\/devices\/([^/]+)$/);
   if(m&&(method==='PUT'||method==='DELETE')){
-   need('admin','editor');const id=decodeURIComponent(m[1]);if(!/^[\w~-]{1,150}$/.test(id))throw new Stop(400,'bad','The device could not be saved.');
+   need('admin','editor');let id='';try{id=decodeURIComponent(m[1])}catch{}if(!/^[\w~-]{1,150}$/.test(id))throw new Stop(400,'bad','The device could not be saved.');
    const row=await one('SELECT * FROM devices WHERE id=?',id),there=!!row&&!row.deleted,old=row?JSON.parse(row.doc):{};
    if(method==='DELETE'){
     if(!there)return say(200,{ok:true});if(row.v!==body.base)throw new Stop(409,'changed','Someone else changed this device just now. Open it again.');
@@ -142,9 +171,19 @@ export default{async fetch(req,env){
    if('company'in body)await run("UPDATE settings SET value=? WHERE key='company'",text(body.company,80));
    if('open'in body){await run("UPDATE settings SET value=? WHERE key='open_view'",body.open===true?'1':'0');await log(u.name,'Settings',`Viewing without a login turned ${body.open===true?'on':'off'}`)}
    const L=JSON.parse(await setting('locations')),put=l=>run("UPDATE settings SET value=? WHERE key='locations'",JSON.stringify(l)),nm=s=>s.replace(/[\W_]/g,'').toLowerCase();
-   if('add'in body){const n=text(body.add,60);if(n.length<2)throw new Stop(400,'bad','Write the location name.');if(L.some(x=>nm(x)===nm(n)))throw new Stop(409,'twice','That location is already in the list.');await put([...L,n]);await log(u.name,'Locations','Added '+n)}
+   if('add'in body){const n=text(body.add,60);if(/[<>"'`&]/.test(n))throw new Stop(400,'bad','Use only letters, numbers, spaces and dashes in the location name.');if(n.length<2)throw new Stop(400,'bad','Write the location name.');if(L.length>=200)throw new Stop(400,'bad','There are too many locations.');if(L.some(x=>nm(x)===nm(n)))throw new Stop(409,'twice','That location is already in the list.');await put([...L,n]);await log(u.name,'Locations','Added '+n)}
    if('remove'in body){const n=String(body.remove),k=(await one("SELECT COUNT(*) AS n FROM devices WHERE deleted=0 AND json_extract(doc,'$.unit')=?",n)).n;if(k)throw new Stop(409,'used',`${k} device${k===1?' is':'s are'} in ${n}. Move them to another location first.`);await put(L.filter(x=>x!==n));await log(u.name,'Locations','Removed '+n)}
    await run(BUMP);return say(200,{ok:true});
+  }
+  if(path==='/api/backups'&&method==='GET')return say(200,{files:(await all('SELECT id AS name,size,n FROM backups ORDER BY at DESC'))});
+  if(path==='/api/backups'&&method==='POST'){await db.batch(copy(db,'hand'));await log(u.name,'Backup','Saved a backup');return say(200,{ok:true})}
+  if(path==='/api/restore'&&method==='POST'){
+   const b=await one('SELECT * FROM backups WHERE id=?',text(body.name,60));if(!b)throw new Stop(404,'missing','That backup was not found.');
+   /* one transaction: either all of it happens or none of it */
+   const c=copy(db,'restore');await db.batch([c[0],c[1],db.prepare(BUMP),db.prepare(`UPDATE devices SET deleted=1,v=v+1,rev=${REV} WHERE deleted=0`),
+    db.prepare(`INSERT INTO devices SELECT id,doc,1,${REV},0 FROM backup_rows WHERE backup=? ON CONFLICT(id) DO UPDATE SET doc=excluded.doc,v=devices.v+1,rev=excluded.rev,deleted=0`).bind(b.id),
+    db.prepare("UPDATE settings SET value=? WHERE key='locations'").bind(b.locations),...c.slice(2)]);
+   await log(u.name,'Backup',`Put back the list from ${b.id.replace('_',' ')} (${b.n} devices)`);return say(200,{ok:true});
   }
   throw new Stop(404,'missing','Not found.');
  }catch(e){if(e instanceof Stop)return say(e.s,{code:e.code,message:e.message});console.error(e.stack);return say(500,{code:'server',message:'The server had a problem. Try again.'})}

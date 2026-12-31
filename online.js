@@ -3,6 +3,8 @@
 {
 const API='https://device-tracker.mazharulpallab1998.workers.dev';
 const TOKEN='device-tracker-login',MINE='device-tracker-mine';
+/* nobody may show this site inside another page */
+if(window.top!==window.self){document.documentElement.style.display='none';throw Error('framed')}
 const $=i=>document.getElementById(i),real=window.fetch.bind(window);
 const get=k=>{try{return localStorage.getItem(k)}catch{return null}},put=(k,v)=>{try{v===null?localStorage.removeItem(k):localStorage.setItem(k,v)}catch{}};
 let token=get(TOKEN);put('device-tracker-admin',null);
@@ -14,17 +16,25 @@ const weak=p=>{p=String(p);const l=p.toLowerCase();
  if(/^\d+$/.test(p)||new Set(l).size<5||/^(password|admin|qwerty|welcome|abcd|iloveyou|bangladesh|device)[\W\d_]*$/.test(l))return'That password is too easy to guess. Use letters and numbers together.'};
 const say=(status,o)=>new Response(JSON.stringify(o),{status,headers:{'Content-Type':'application/json'}});
 const send=(method,path,body)=>real(API+path,{method,cache:'no-store',headers:{...(token?{Authorization:'Bearer '+token}:{}),...(body?{'Content-Type':'application/json'}:{})},body:body&&JSON.stringify(body)});
+/* the login check and the list come together, so the page opens with one request instead of two */
+let first=null,early=null;const start=()=>send('GET','/api/start').then(async r=>[r.status,await r.json()]);
+early=start();early.catch(()=>{});
 window.fetch=async(url,o={})=>{
  url=String(url);if(!url.startsWith('/api/'))return real(url,o);
  const path=url.slice(5).split('?')[0],method=o.method||'GET',b=o.body?JSON.parse(o.body):undefined;
  if(b&&path==='login'){b.key=await stretch(b.password);delete b.password}
  if(b&&path==='password'){const w=weak(b.new);if(w)return say(400,{code:'password',message:w});b.old=await stretch(b.old);b.new=await stretch(b.new)}
  if(b&&path.startsWith('users')&&b.password!==undefined){const w=weak(b.password);if(w)return say(400,{code:'password',message:w});b.key=await stretch(b.password);delete b.password}
+ if(path==='me'){
+  const p=early||start();early=null;const[st,j]=await p;if(st!==200)return say(st,j);
+  first=j.devices||null;if(!j.me.user&&token){token=null;put(TOKEN,null)}offer(j.me.user);return say(200,j.me);
+ }
+ if(path==='devices'&&first&&url.endsWith('since=-1')){const j=first;first=null;return say(200,j)}
+ first=null;
  const r=await send(method,url,b);
  if(path==='login'&&r.ok){token=(await r.json()).token;put(TOKEN,token);return say(200,{ok:true})}
  if(path==='logout'){token=null;put(TOKEN,null)}
  if(r.status===401&&token){token=null;put(TOKEN,null)}
- if(path==='me'&&r.ok){const j=await r.json();if(!j.user&&token){token=null;put(TOKEN,null)}offer(j.user);return say(200,j)}
  return r;
 };
 /* changes the admin made while the site could save only in one browser */

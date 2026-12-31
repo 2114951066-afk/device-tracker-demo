@@ -2,8 +2,13 @@
 <html lang="en"><head><meta charset="utf-8"><title>Device tracker</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://device-tracker.mazharulpallab1998.workers.dev; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<link rel="preconnect" href="https://device-tracker.mazharulpallab1998.workers.dev" crossorigin>
+<link rel="preload" href="online.js?v=08b73df8" as="script"><link rel="preload" href="app.js?v=08b73df8" as="script">
+<link rel="preload" href="inter-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin><link rel="preload" href="inter-tight-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
 <style>
-@font-face{font-family:Inter;font-weight:400;src:url(inter-latin-400-normal.woff2)}@font-face{font-family:Inter;font-weight:500;src:url(inter-latin-500-normal.woff2)}@font-face{font-family:Inter;font-weight:600;src:url(inter-latin-600-normal.woff2)}@font-face{font-family:"Inter Tight";font-weight:700;src:url(inter-tight-latin-700-normal.woff2)}
+@font-face{font-family:Inter;font-weight:400;font-display:swap;src:url(inter-latin-400-normal.woff2)}@font-face{font-family:Inter;font-weight:500;font-display:swap;src:url(inter-latin-500-normal.woff2)}@font-face{font-family:Inter;font-weight:600;font-display:swap;src:url(inter-latin-600-normal.woff2)}@font-face{font-family:"Inter Tight";font-weight:700;font-display:swap;src:url(inter-tight-latin-700-normal.woff2)}
 :root{color-scheme:light dark;--bg:light-dark(#fff,#0c1816);--ink:light-dark(#10211f,#e9f2ef);--soft:light-dark(#52635f,#a3b8b2);--line:light-dark(#dbe3e0,#26403a);--red:light-dark(#b3301c,#ff8f7c);--panel:light-dark(#f2f6f4,#142824);--btn:light-dark(#00463c,#e6f5c8);--btnink:light-dark(#fff,#00352d)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
@@ -47,7 +52,7 @@ td,th{padding:12px 14px 12px 0;border-bottom:1px solid var(--line);vertical-alig
 @media(max-width:700px){.bar h1{width:100%}#live{width:100%;order:9}.bar #add{flex:1}}
 </style>
 <div id="app" hidden>
-<style>#aBack{display:none!important}.demo{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;padding:8px clamp(16px,2.4vw,32px);background:#e6f5c8;color:#00352d;font-size:15px}.demo button{min-height:44px;padding:6px 12px;border-color:#00352d}</style>
+<style>.demo{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;padding:8px clamp(16px,2.4vw,32px);background:#e6f5c8;color:#00352d;font-size:15px}.demo button{min-height:44px;padding:6px 12px;border-color:#00352d}</style>
 <div class="demo" id="oldBar" hidden><span id="oldTxt"></span><button id="oldGo">Save them for everyone</button><button id="oldNo">Remove them</button></div>
 <header class="bar">
  <h1><svg width="22" height="28" viewBox="0 0 22 28" aria-hidden="true"><rect x="1" y="1" width="20" height="26" rx="3.5" fill="#e6f5c8"/><rect x="4" y="4.5" width="14" height="16.5" rx="1" fill="#00463c"/><path d="M7.2 12.6l2.7 2.7 5-5.2" fill="none" stroke="#e6f5c8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="11" cy="24" r="1.2" fill="#00463c"/></svg><span>Device tracker<small id="co"></small></span></h1>
@@ -115,7 +120,6 @@ dialog ol{margin-bottom:0;padding:0;list-style:none}dialog ol li{padding:8px 0;b
 </style>
 <div id="undo" role="status" hidden><span id="uTxt"></span><button id="uGo">Undo</button><button id="uNo">Close</button></div>
 <dialog id="dlg" aria-label="Device record"></dialog>
-<script src="xlsx.js"></script>
-<script src="online.js?v=ceda8974"></script>
-<script src="app.js?v=ceda8974"></script>
+<script src="online.js?v=08b73df8"></script>
+<script src="app.js?v=08b73df8"></script>
 </body></html>

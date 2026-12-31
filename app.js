@@ -28,7 +28,7 @@ const ALIAS={imei:['imeinumber','deviceimei'],model:['model','devicemodel'],name
 /* the locations come from the server. An admin changes them in the menu */
 let LOCS=[];
 const loc=v=>{const n=norm(bn(v)),e=LOCS.find(l=>norm(l)===n);if(e||!n)return e||'';const m=n.match(/^(dipctl|dip|ctl|cal)(?:unit|u)?(?:no)?0*(\d+)$/);return m&&(LOCS.find(l=>norm(l)===m[1]+'unit'+m[2])||LOCS.find(l=>norm(l)===(m[1]==='cal'?'cal':'dipctl')+'unit'+m[2]))||String(v).trim()};
-const locOpts=(v,first)=>`<option value="">${first}</option>`+LOCS.map(l=>`<option ${l===v?'selected':''}>${l}</option>`).join('')+(v&&!LOCS.includes(v)?`<option value="${esc(v)}" selected>${esc(v)} (not in list)</option>`:'');
+const locOpts=(v,first)=>`<option value="">${first}</option>`+LOCS.map(l=>`<option value="${esc(l)}" ${l===v?"selected":""}>${esc(l)}</option>`).join('')+(v&&!LOCS.includes(v)?`<option value="${esc(v)}" selected>${esc(v)} (not in list)</option>`:'');
 const norm=h=>String(h).toLowerCase().replace(/[^a-z0-9\u0980-\u09ff]/g,'');
 const lev=(a,b)=>{let p=[...Array(b.length+1).keys()];for(let i=1;i<=a.length;i++){const c=[i];for(let j=1;j<=b.length;j++)c[j]=Math.min(p[j]+1,c[j-1]+1,p[j-1]+(a[i-1]!==b[j-1]));p=c}return p[b.length]};
 const exact=h=>{const n=norm(h);return n&&n.length<=32?FIELDS.find(f=>f[2].test(n))?.[0]:undefined};
@@ -175,6 +175,10 @@ function merge(old,o,kind,at,src){
  return{d,ch,moved};
 }
 
+/* the Excel reader is large, so it loads only when it is needed */
+let xl=null;
+const excel=()=>self.XLSX?Promise.resolve():xl??=new Promise((ok,no)=>{const x=document.createElement('script');x.src='xlsx.js?v=56e27b47';x.integrity='sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT';x.onload=ok;x.onerror=()=>{xl=null;x.remove();no(Error('The Excel reader did not load. Check the internet connection and try again.'))};document.head.append(x)});
+
 /* ---------- talking to the server ---------- */
 let me=null,vers=new Map(),rev=-1,last=0;
 let guest=false;
@@ -198,7 +202,7 @@ async function many(list,fn,tick){let i=0,bad=[],n=0;await Promise.all([0,1,2,3]
 const why=e=>{const t=String(e?.message||'something went wrong').replace(/\.$/,'');return/^[A-Z][a-z ]/.test(t)?t[0].toLowerCase()+t.slice(1):t};
 const clock=()=>new Date(last).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});
 const state=(t,bad)=>{$('live').textContent=t;$('live').className=bad?'bad':''};
-/* gets what others changed. Runs every 10 seconds while the page is open */
+/* gets what others changed. Runs every 30 seconds while the page is open */
 let loading=false;
 async function load(){
  if(!(me||guest)||loading||busy)return;loading=true;
@@ -269,7 +273,7 @@ const says=()=>note('');
 async function open(file){
  if(!ready||busy)return;const box=$('imp');box.hidden=false;box.innerHTML='<p>Reading the file…</p>';
  try{
-  if(!self.XLSX)throw Error('The Excel reader did not load. Check the internet connection and reload.');
+  await excel();
   const wb=XLSX.read(await file.arrayBuffer(),{type:'array',raw:true,codepage:65001});
   const sheets=wb.SheetNames.map(n=>readSheet(wb.Sheets[n],n));
   const at=sheets.length>1?-1:0;
@@ -326,7 +330,7 @@ function check(){
  ${order.length>100?`<p class="soft">First 100 of ${order.length} rows shown, problems first.</p>`:''}
  <div class="row"><button class="main" id="iGo" ${ok.length?'':'disabled'}>Save ${ok.length} device${ok.length===1?'':'s'}</button><button id="iX" ${P.length&&true?'':'hidden'}>Download organized Excel</button><button id="iFix" aria-expanded="${!!(need||job.fix)}" ${need?'hidden':''}>Fix columns</button><button id="iNo">Cancel</button><span id="iMsg" role="status"></span></div>`;
  $('iNo').onclick=shut;$('iGo').onclick=commit;$('iKind').value=job.kind;$('iKind').onchange=e=>{job.kind=$('kind').value=e.target.value;check()};$('iFix').onclick=()=>{job.fix=!job.fix;$('fix').hidden=!job.fix;$('iFix').setAttribute('aria-expanded',job.fix);if(job.fix)$('imp').scrollIntoView()};
- $('iX').onclick=()=>give(book([[...HEAD,'Problem'],...[...job.plan].sort((a,b)=>['unit','dept','line','name'].reduce((c,k)=>c||a.o[k].localeCompare(b.o[k],undefined,{numeric:true}),0)).map(({o,err,warn},i)=>[...cells(o,i,o.items),[...err,...warn].join('. ')])],'Devices'),'organized-devices.xlsx');
+ $('iX').onclick=()=>give(()=>book([[...HEAD,'Problem'],...[...job.plan].sort((a,b)=>['unit','dept','line','name'].reduce((c,k)=>c||a.o[k].localeCompare(b.o[k],undefined,{numeric:true}),0)).map(({o,err,warn},i)=>[...cells(o,i,o.items),[...err,...warn].join('. ')])],'Devices'),'organized-devices.xlsx');
  if($('iSh'))$('iSh').onchange=e=>{job.at=+e.target.value;check()};
  if($('iUnit'))$('iUnit').onchange=e=>{job.unit=e.target.value.trim();check()};
  $('imp').querySelectorAll('[data-f]').forEach(e=>e.onchange=()=>{const m=job.sheets[+e.dataset.s].map;if(e.value==='')delete m[e.dataset.f];else m[e.dataset.f]=+e.value;job.fix=true;check()});
@@ -355,7 +359,7 @@ function show(id){
  <canvas id="pad" aria-label="Sign here"></canvas><p class="soft" style="margin:8px 0">Sign in the white box with a finger or mouse.</p><label>MIS officer name<input type="text" id="dOff" value="${esc(off)}"></label>
  <div class="row" style="margin-top:12px"><button class="main" id="dSign">Save signature</button><button id="dClr">Clear</button></div></details>`:''}
  <div class="box" ${can()?'':'hidden'}><label>Change status<select id="dSt">${['In use','In stock','Repair','Lost','Scrapped'].map(x=>`<option value="${x}" ${x===d.status?'selected':''}>${STATUS(x)}</option>`).join('')}</select></label><p class="soft">"In stock" means the device came back, so the holder is removed but stays in the history.</p><div><button id="dSave">Save status</button></div><p id="dMsg" role="status" class="red"></p></div>
- <div class="box"><h3>History</h3><ol>${[...d.hist].reverse().map(h=>`<li><div class="soft">${day(h.at)}${h.by?', '+esc(h.by):''}</div>${esc(h.text)}</li>`).join('')}</ol></div>`;
+ <div class="box" ${d.hist.length?'':'hidden'}><h3>History</h3><ol>${[...d.hist].reverse().map(h=>`<li><div class="soft">${day(h.at)}${h.by?', '+esc(h.by):''}</div>${esc(h.text)}</li>`).join('')}</ol></div>`;
  if(!g.open)g.showModal();g.scrollTop=0;$('dX').onclick=()=>g.close();
  const put=async(btn,n)=>{btn.disabled=true;try{await save(n);paint();show(id)}catch(e){$('dMsg').textContent=`Not saved because ${why(e)}.`;btn.disabled=false}};
  const fresh=()=>structuredClone(devs.get(id)||d);
@@ -440,14 +444,15 @@ function bulk(){
  const tell=()=>{pasted=t.value;const n=cutUp(t.value).filter(r=>r.some(imeiIn)).length;m.className='';m.textContent=n?`${n} device${n===1?'':'s'} found`:''};tell();t.oninput=tell;t.focus();
  $('mOne').onclick=()=>form(null);$('bNo').onclick=()=>g.close();
  $('mFile').onclick=pickFile;
- $('bGo').onclick=()=>{const rows=cutUp(t.value),bad=x=>{m.className='red';m.textContent=x};
-  if(!rows.length)return bad('Paste the rows first.');if(!self.XLSX)return bad('The page did not load fully. Check the internet connection and reload.');
+ $('bGo').onclick=async()=>{const rows=cutUp(t.value),bad=x=>{m.className='red';m.textContent=x};
+  if(!rows.length)return bad('Paste the rows first.');try{await excel()}catch(e){return bad(e.message)}
   try{$('kind').value='mis';job={file:'Pasted list',sheets:[readSheet(XLSX.utils.aoa_to_sheet(rows),'Pasted')],at:0,unit:u,kind:'mis'};$('imp').hidden=false;check()}catch(e){shut();return bad('These rows could not be read. Copy them again from Excel.')}
   g.close();$('imp').scrollIntoView({block:'start'})};
 }
 
 /* ---------- files out ---------- */
-async function give(wb,name){
+async function give(make,name){
+ try{await excel()}catch(e){return note(e.message)}const wb=make();
  const data=XLSX.write(wb,{type:'array',bookType:'xlsx'});
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data]));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),9000)
 }
@@ -457,7 +462,7 @@ function book(rows,name,blank=0){const ws=XLSX.utils.aoa_to_sheet(rows);const w=
 const FORMAT=['SL','Staff ID','Staff Name','Device Name','IMEI No','Given Item','Line No','Condition','Location'];
 const HEAD=[...FORMAT,'Department','Second IMEI','Device Serial No','Issue Date'];
 const cells=(d,i,items)=>[String(i+1),d.staffId,d.name,d.model,d.imei,(items||[]).join(', '),d.line,d.condition,d.unit,d.dept,d.imei2,d.serial,d.issued];
-$('exp').onclick=()=>{menu(false);give(book([[...HEAD,'Floor Has','Status','Check','Signed On','Last Seen'],...[...devs.values()].map((d,i)=>[...cells(d,i,d.misItems||d.floorItems),(d.floorItems||[]).join(', '),d.status,flags(d).map(f=>f[1]).join(', '),d.sig?day(d.sig.at):isSigned(d)&&holder(d)?'On paper':'',day(d.seenAt)])],'Devices'),'all-devices.xlsx')};
+$('exp').onclick=()=>{menu(false);give(()=>book([[...HEAD,'Floor Has','Status','Check','Signed On','Last Seen'],...[...devs.values()].map((d,i)=>[...cells(d,i,d.misItems||d.floorItems),(d.floorItems||[]).join(', '),d.status,flags(d).map(f=>f[1]).join(', '),d.sig?day(d.sig.at):isSigned(d)&&holder(d)?'On paper':'',day(d.seenAt)])],'Devices'),'all-devices.xlsx')};
 
 /* ---------- events ---------- */
 $('file').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)open(f)};
@@ -493,7 +498,7 @@ async function start(){
  me=r.user;setup=r.setup;company=r.company;open_view=r.open;guest=!me&&!setup&&open_view;devs=new Map();vers=new Map();rev=-1;ready=false;last=0;
  if(!guest&&(!me||me.must_change))return gate();
  $('gate').hidden=true;$('gate').innerHTML='';$('app').hidden=false;$('add').hidden=!can();$('adm').hidden=!boss();
- $('me').textContent=me?`${me.name}, ${ROLE[me.role].toLowerCase()}`:'Viewing only';$('in').hidden=!guest;$('aPass').hidden=$('aOut').hidden=guest;state('Loading…');paint();load();
+ $('me').textContent=me?`${me.name}, ${ROLE[me.role].toLowerCase()}`:'Viewing only';$('in').hidden=!guest;$('aPass').hidden=$('aOut').hidden=guest;state('Loading…');paint();load();if(can())setTimeout(()=>excel().catch(()=>{}),2500);
 }
 
 /* ---------- admin ---------- */
@@ -534,7 +539,7 @@ async function record(){
 }
 async function backups(msg){
  const {files}=await call('GET','backups');
- const g=box(`${top_('Backups')}<p>The server saves a backup every day by itself. Download one every week and keep it on another computer, in case the server breaks.</p><p id="aMsg" role="status">${esc(msg||'')}</p><div><button class="main" id="bN">Back up now</button></div><div class="list">${files.map((f,i)=>`<div><span class="num">${esc(f.name.replace(/\.db$/,'').replace(/_(\d\d)(\d\d)(\d\d)/,' $1:$2').replace('_before-restore',' (before a restore)'))} <span class="soft">${Math.max(1,Math.round(f.size/1024))} KB</span></span><span class="row"><a href="/api/backup-file?name=${encodeURIComponent(f.name)}" download>Download</a><button data-b="${i}">Restore</button></span></div>`).join('')||'<p>No backups yet.</p>'}</div>`);
+ const g=box(`${top_('Backups')}<p>The site saves a backup every night by itself and keeps the last 30. Restore puts back the devices and locations from that time. Also click Menu, Download all devices once a week and keep the Excel file.</p><p id="aMsg" role="status">${esc(msg||'')}</p><div><button class="main" id="bN">Back up now</button></div><div class="list">${files.map((f,i)=>`<div><span class="num">${esc(f.name.replace(/\.db$/,'').replace(/_(\d\d)(\d\d)(\d\d)/,' $1:$2').replace('_before-restore',' (before a restore)'))} <span class="soft">${f.n} device${f.n===1?'':'s'}</span></span><span class="row"><button data-b="${i}">Restore</button></span></div>`).join('')||'<p>No backups yet.</p>'}</div>`);
  $('bN').onclick=safely(async()=>{await call('POST','backups',{});await backups('Backup saved.')});
  g.querySelectorAll('[data-b]').forEach(b=>{const f=files[+b.dataset.b];twice(b,'Press again to restore',async()=>{await call('POST','restore',{name:f.name});rev=-1;await load();await backups('Restored. The devices from before the restore were saved as a new backup.')})});
 }
