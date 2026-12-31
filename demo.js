@@ -18,15 +18,21 @@ async function unlock(password){
  let plain;try{plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:un(f.iv)},k,un(f.data))}catch{throw Error('wrong')}
  return JSON.parse(new TextDecoder().decode(plain));
 }
+/* a viewing link carries the password after #open= . Browsers never send that part to the web host. */
+const key=()=>(location.hash.match(/^#open=([a-z0-9-]+)$/i)||[])[1]||'';
 const open=D?Promise.resolve():new Promise(done=>{
- const g=$('gate');g.innerHTML='<form><h1>Device tracker</h1><p class="soft">Company staff only. Type the viewing password you were given. If you are the admin, click Log in on the next page.</p><label>Viewing password<input type="password" id="pw" autocomplete="current-password" autocapitalize="none" required></label><p id="pwMsg" class="red" role="alert"></p><button class="main">Open</button></form>';
- $('pw').focus();
- g.querySelector('form').onsubmit=async e=>{e.preventDefault();const b=g.querySelector('button'),m=$('pwMsg');b.disabled=true;m.textContent='';
-  try{const s=await unlock($('pw').value.trim().toLowerCase());D=s.devices;pass=s.admin;
+ const g=$('gate');
+ const go=async p=>{const s=await unlock(p.trim().toLowerCase());D=s.devices;pass=s.admin;
    /* a newer list was published: keep the devices that were added in this browser */
    try{const mine=JSON.parse(localStorage.getItem(OLD))?.devices||{};for(const id in mine)D[id]??=mine[id]}catch{}if(keep())try{localStorage.removeItem(OLD);localStorage.removeItem(OLD+'-admin')}catch{}
-   setAdmin(false);g.innerHTML='<p style="color:#fff">Loading…</p>';done()}
+   setAdmin(false);g.innerHTML='<p style="color:#fff">Loading…</p>';done()};
+ const ask=()=>{g.innerHTML='<form><h1>Device tracker</h1><p class="soft">Company staff only. Type the viewing password you were given. If you are the admin, click Log in on the next page.</p><label>Viewing password<input type="password" id="pw" autocomplete="current-password" autocapitalize="none" required></label><p id="pwMsg" class="red" role="alert"></p><button class="main">Open</button></form>';
+ $('pw').focus();
+ g.querySelector('form').onsubmit=async e=>{e.preventDefault();const b=g.querySelector('button'),m=$('pwMsg');b.disabled=true;m.textContent='';
+  try{await go($('pw').value)}
   catch(x){m.textContent=x.message==='wrong'?'Wrong password.':'The list could not be loaded. Check the internet connection and try again.';b.disabled=false}};
+ };
+ key()?go(key()).catch(ask):ask();
 });
 const say=(status,o)=>new Response(JSON.stringify(o),{status,headers:{'Content-Type':'application/json'}});
 window.fetch=async(url,o={})=>{
@@ -35,7 +41,7 @@ window.fetch=async(url,o={})=>{
  const path=String(url).slice(5).split('?')[0],m=path.match(/^devices\/(.+)$/),body=o.body?JSON.parse(o.body):{};
  if(path==='me'){
   $('demoText').innerHTML=admin?'<b>Admin preview.</b> What you add is saved only in this browser. Management does not see it.':'<b>Preview.</b> You can view, search and download. Only the admin can add or change devices.';
-  $('demoReset').textContent=admin?'Undo my changes and lock':'Lock';
+  $('demoReset').textContent=admin?(key()?'Undo my changes':'Undo my changes and lock'):'Lock';$('demoReset').hidden=!admin&&!!key();
   return say(200,{user:admin?{id:1,username:'admin',name:'Admin',role:'editor',active:1,must_change:0}:null,setup:false,company:'Preview',open:true});
  }
  if(path==='login'){
