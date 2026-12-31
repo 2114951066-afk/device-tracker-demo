@@ -20,6 +20,7 @@ async function unlock(password){
 }
 /* a viewing link carries the password after #open= . Browsers never send that part to the web host. */
 const key=()=>(location.hash.match(/^#open=([a-z0-9-]+)$/i)||[])[1]||'';
+addEventListener('hashchange',()=>location.reload()); /* the link was pasted into a tab that was already on this page */
 const open=D?Promise.resolve():new Promise(done=>{
  const g=$('gate');
  const go=async p=>{const s=await unlock(p.trim().toLowerCase());D=s.devices;pass=s.admin;
