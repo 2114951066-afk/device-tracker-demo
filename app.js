@@ -521,6 +521,6 @@ const open_=fn=>async()=>{menu(false);try{await fn()}catch(e){note(e.message)}};
 $('aUsers').onclick=open_(()=>users());$('aLoc').onclick=open_(()=>places());$('aLog').onclick=open_(record);$('aBack').onclick=open_(()=>backups());$('aPass').onclick=open_(pass);
 $('in').onclick=()=>gate();
 $('aOut').onclick=async()=>{menu(false);try{await call('POST','logout',{})}catch{}me=null;start()};
-setInterval(()=>{if(!document.hidden)load()},10000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)load()});
+setInterval(()=>{if(!document.hidden)load()},30000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)load()});
 start();
 }
