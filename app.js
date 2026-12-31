@@ -134,6 +134,7 @@ function tidy(o){
 }
 
 /* ---------- device rules ---------- */
+const broken=d=>/broken|damag|crack|dead|bad|not work|fault/i.test(d.condition||'');
 const holder=d=>(d.staffId||d.name||'').toLowerCase();
 const missing=d=>d.misItems&&d.floorItems?d.misItems.filter(x=>!d.floorItems.includes(x)):[];
 const has=(a,x)=>!!a&&a.includes(x);
@@ -145,7 +146,7 @@ function flags(d){
  if(use&&missing(d).length)f.push(['missing',missing(d).join(', ')+' missing'+(d.sig&&missing(d).some(x=>d.sig.items.includes(x))?', signed for':'')]);
  else if(use&&d.floorItems&&!d.misItems&&!has(d.floorItems,'Charger'))f.push(['missing','No charger on floor']);
  if(anyMis&&!d.misItems)f.push(['extra','Not in MIS list']);
- if(/broken|damag|crack|dead|bad|not work|fault/i.test(d.condition||''))f.push(['damaged','Damaged']);
+ if(broken(d))f.push(['damaged','Damaged']);
  if(use&&!holder(d))f.push(['noone','No holder']);
  if(use&&holder(d)&&!isSigned(d))f.push(['unsigned','Not signed']);
  if(d.status==='Lost')f.push(['lost','Lost']);
@@ -167,6 +168,7 @@ function merge(old,o,kind,at,src){
  if(items&&String(items)!==String(d[key]||'')){if(old)ch.push(`${kind==='mis'?'MIS gave':'Floor has'}: ${items.join(', ')}`);d[key]=items}
  if(kind==='floor')d.seenAt=at;
  for(const k of['name','staffId','model','dept','line','unit','condition','issued','imei','imei2','serial'])d[k]??='';
+ if(!old&&!holder(d))d.status='In stock';
  d.sig??=null;d.misItems??=null;d.floorItems??=null;d.seenAt??='';
  d.hist.push({at,text:(old?(ch.length?ch.join('; '):(kind==='floor'?'Seen on floor, no change':'In MIS list, no change')):`Added with ${(items||['Tab']).join(', ')}, holder ${d.name||'none'} ${d.staffId}`)+` (${src})`});
  return{d,ch,moved};
@@ -211,18 +213,24 @@ async function load(){
 
 /* ---------- screen ---------- */
 let queued=false;const draw=()=>{if(!queued){queued=true;setTimeout(()=>{queued=false;paint()},120)}};
+/* the three sections. Damage shows every damaged device, in stock or still with staff */
+let sec='all';
+const SECS=[['all','All devices',()=>true],['stock','Stock',d=>d.status==='In stock'],['damage','Damage',d=>broken(d)&&d.status!=='Lost'&&d.status!=='Scrapped']];
 function paint(){
- const all=[...devs.values()];anyMis=all.some(d=>d.misItems);
- const units=[...LOCS,...[...new Set(all.map(d=>d.unit).filter(x=>x&&!LOCS.includes(x)))].sort()],u=$('unit').value||want.unit||'';want.unit='';
+ const every=[...devs.values()],all=every.filter(SECS.find(x=>x[0]===sec)[2]);anyMis=every.some(d=>d.misItems);
+ $('secs').innerHTML=SECS.map(([k,t,f])=>`<button data-s="${k}" aria-pressed="${k===sec}"><span>${t}</span><span class="n">${ready?every.filter(f).length:'–'}</span></button>`).join('');
+ const units=[...LOCS,...[...new Set(every.map(d=>d.unit).filter(x=>x&&!LOCS.includes(x)))].sort()],u=$('unit').value||want.unit||'';want.unit='';
  const cn=x=>all.filter(d=>d.unit===x).length;
  $('unit').innerHTML=`<option value="">All locations (${all.length})</option>`+units.map(x=>`<option value="${esc(x)}">${esc(x)} (${cn(x)})</option>`).join('');$('unit').value=units.includes(u)?u:'';
  /* everything below follows the selected location */
  const un=$('unit').value,here=un?all.filter(d=>d.unit===un):all;
- $('head').textContent=un||'All devices';
+ $('head').textContent=(sec==='all'?un||'All devices':(sec==='stock'?'Stock':'Damage')+(un?', '+un:''));
  $('locs').innerHTML=[['','All locations',all.length],...units.map(x=>[x,x,cn(x)])].map(([v,t,c])=>`<button data-u="${esc(v)}" aria-pressed="${v===un}"><span>${esc(t)}</span><span class="n" aria-label="${c} devices">${c}</span></button>`).join('');
  const F=new Map(all.map(d=>[d.id,flags(d)])),n=k=>here.filter(d=>F.get(d.id).some(f=>f[0]===k)).length;
- $('figs').innerHTML=[[here.length,here.length===1?'device':'devices',0],[here.filter(d=>d.status==='In use').length,'in use',0],[n('missing'),'item missing',1],[n('damaged'),'damaged',1]].map(([v,t,b])=>`<div class="${b&&v?'bad':''}"><b>${ready?v:'–'}</b>${t}</div>`).join('');
- const cs=CHIPS.map(([k,t])=>[k,t,k==='all'?here.length:n(k)]).filter(c=>c[0]==='all'||c[2]||c[0]===chip);$('chips').hidden=cs.length<2;
+ const st=x=>here.filter(d=>d.status===x).length,dam=here.filter(broken).length,kinds={};if(sec==='stock')for(const d of here){const k=(d.model||'No device name').trim();kinds[k]=(kinds[k]||0)+1}
+ $('kinds').textContent=Object.entries(kinds).sort((a,b)=>b[1]-a[1]).map(([k,c])=>`${k}: ${c}`).join(', ');
+ $('figs').innerHTML=(sec==='stock'?[[here.length,'in stock',0],[here.length-dam,'ready to give',0],[dam,'damaged',1]]:sec==='damage'?[[st('In stock'),'damaged in stock',1],[st('In use'),'damaged, with staff',1],[st('Repair'),'in repair',0],[here.length,'damaged in total',0]]:[[here.length,here.length===1?'device':'devices',0],[here.filter(d=>d.status==='In use').length,'in use',0],[n('missing'),'item missing',1],[n('damaged'),'damaged',1]]).map(([v,t,b])=>`<div class="${b&&v?'bad':''}"><b>${ready?v:'–'}</b>${t}</div>`).join('');
+ const cs=CHIPS.map(([k,t])=>[k,t,k==='all'?here.length:n(k)]).filter(c=>c[0]==='all'||c[2]||c[0]===chip);$('chips').hidden=sec!=='all'||cs.length<2;
  $('chips').innerHTML=cs.map(([k,t,c])=>`<button data-c="${k}" aria-pressed="${k===chip}"><span>${t}</span><span class="n" aria-label="${c} devices">${c}</span></button>`).join('');
  const q=$('q').value.trim().toLowerCase(),bad=d=>F.get(d.id).some(f=>f[0]==='missing');
  const hit=here.filter(d=>(chip==='all'||F.get(d.id).some(f=>f[0]===chip))&&(!q||[d.name,d.staffId,d.imei,d.imei2,d.serial,d.model,d.line,d.dept].join(' ').toLowerCase().includes(q)))
@@ -237,7 +245,7 @@ function paint(){
  <td data-l="Line No">${esc(d.line||'–')}</td>
  <td data-l="Condition"><span class="${f.some(x=>x[0]==='damaged')?'red':''}">${esc(d.condition||'–')}</span></td>
  <td data-l="Location">${esc(d.unit||'–')}</td>
- <td data-l="">${can()?`<button class="ed" data-ed="${esc(d.id)}" aria-label="Edit ${esc(d.name||d.imei||d.serial)}">Edit</button>`:''}</td></tr>`}).join('')||`<tr><td colspan="10">${!ready?'Loading…':un&&!here.length?'No devices in '+esc(un)+' yet.':all.length?'No device matches. Clear the search or filters.':can()?'No devices yet. Click Add device to start.':'No devices yet.'}</td></tr>`;
+ <td data-l="">${can()?`<button class="ed" data-ed="${esc(d.id)}" aria-label="Edit ${esc(d.name||d.imei||d.serial)}">Edit</button>`:''}</td></tr>`}).join('')||`<tr><td colspan="10">${!ready?'Loading…':sec!=='all'&&!all.length?(sec==='stock'?'No devices in stock yet.'+(can()?' Click Add device and leave the staff name empty, or open a device and change its status to In stock.':''):'No damaged devices.'+(can()?' To mark one, click Edit and write Damaged in Condition.':'')):un&&!here.length?'No devices in '+esc(un)+' here.':every.length?'No device matches. Clear the search or filters.':can()?'No devices yet. Click Add device to start.':'No devices yet.'}</td></tr>`;
  $('more').hidden=hit.length<=shown;$('cnt').textContent=ready?`${Math.min(shown,hit.length)} of ${hit.length} shown`:'';
  $('add').disabled=!ready||busy;
 }
@@ -362,10 +370,11 @@ function show(id){
 /* ---------- add or edit by hand ---------- */
 const EDIT=[['staffId','Staff ID'],['name','Staff Name'],['model','Device Name'],['imei','IMEI No'],['line','Line No'],['condition','Condition'],['unit','Location'],['dept','Department'],['imei2','Second IMEI'],['serial','Serial no. (if no IMEI)'],['issued','Issue date']];
 function form(id,row){
- const d=id?devs.get(id):null,g=$('dlg'),v=d||{condition:'Good',unit:$('unit').value},gave=d?d.misItems||d.floorItems||['Tab']:['Tab','Charger'];
+ const d=id?devs.get(id):null,g=$('dlg'),v=d||{condition:sec==='damage'?'Damaged':'Good',unit:$('unit').value},gave=d?d.misItems||d.floorItems||['Tab']:['Tab','Charger'];
  const ticks=(k,a)=>`<div class="row ticks" data-k="${k}">${[...new Set([...PARTS,...a])].map(x=>`<label><input type="checkbox" value="${esc(x)}" ${a.includes(x)?'checked':''}>${esc(x)}</label>`).join('')}</div>`;
  const list=k=>`<datalist id="l-${k}">${[...new Set([...devs.values()].map(x=>x[k]).filter(Boolean))].sort().slice(0,200).map(x=>`<option value="${esc(x)}">`).join('')}</datalist>`;
- g.innerHTML=`<h2>${d?'Edit device':'Add device'}</h2>${d?'':modes(false)}<form id="fm" autocomplete="off"><div class="map">${EDIT.map(([k,t])=>k==='unit'?`<label>${t}<select id="e-unit">${locOpts(v.unit||'','Choose location')}</select></label>`:`<label>${t}<input type="text" id="e-${k}" value="${esc(v[k]||'')}" ${/^(model|dept|line)$/.test(k)?`list="l-${k}"`:''} ${/imei/.test(k)?'inputmode="numeric"':''}></label>`).join('')}</div>${['model','dept','line'].map(list).join('')}
+ g.innerHTML=`<h2>${d?'Edit device':'Add device'}</h2>${d?'':modes(false)}<form id="fm" autocomplete="off"><div class="map">${EDIT.map(([k,t])=>k==='unit'?`<label>${t}<select id="e-unit">${locOpts(v.unit||'','Choose location')}</select></label>`:`<label>${t}<input type="text" id="e-${k}" value="${esc(v[k]||'')}" ${/^(model|dept|line|condition)$/.test(k)?`list="l-${k}"`:''} ${/imei/.test(k)?'inputmode="numeric"':''}></label>`).join('')}</div>${['model','dept','line'].map(list).join('')}<datalist id="l-condition"><option value="Good"><option value="New"><option value="Damaged"></datalist>
+ <p class="soft" style="margin-top:12px">No staff name and ID means the device is in stock. For a broken device, write Damaged in Condition.</p>
  <h3 style="margin-top:20px">Given Item</h3>${ticks('misItems',gave)}<label>Another item<input type="text" id="e-other" placeholder="Power bank"></label>
  ${d?.floorItems?`<h3 style="margin-top:20px">Items the holder has now</h3>${ticks('floorItems',d.floorItems)}`:''}
  <p id="eMsg" class="red" role="status" style="margin:14px 0"></p><div class="row"><button class="main" id="eGo">Save</button><button type="button" id="eNo">Cancel</button></div></form>`;
@@ -375,7 +384,7 @@ function form(id,row){
   const l=o.line.match(/^(?:line)?[\s.#-]*0*(\d+)([a-z]?)$/i);if(l)o.line='Line '+l[1]+l[2].toUpperCase();
   const get=k=>[...g.querySelectorAll(`[data-k=${k}] input:checked`)].map(i=>i.value),mis=get('misItems'),ot=$('e-other').value.trim().slice(0,40);if(ot&&!mis.includes(ot))mis.push(ot);
   if(!o.imei&&!o.serial)return say('Type the IMEI or the serial number.');
-  if(!o.unit)return say('Choose the location.');
+  if(!o.unit&&(o.name||o.staffId))return say('Choose the location.');
   if(!mis.length)return say('Tick at least one item MIS gave.');
   const mine=[o.imei,o.imei2].filter(Boolean),tw=[...devs.values()].find(x=>x.id!==id&&(mine.some(i=>i===x.imei||i===x.imei2)||o.serial&&(x.serial||'').toLowerCase()===o.serial.toLowerCase()));
   if(tw)return say(`This device is already saved for ${tw.name||'no name'} (${tw.staffId||'no ID'}). Open that record and edit it.`);
@@ -386,7 +395,7 @@ function form(id,row){
    for(const[k,t]of EDIT)if(o[k]!==(n[k]||'')){if(!(moved&&/^(name|staffId)$/.test(k)))ch.push(`${t.replace(/ \(.*/,'')}: ${n[k]||'blank'} → ${o[k]||'blank'}`);n[k]=o[k]}
    if(String(mis)!==String(gave)){ch.push(`MIS gave: ${mis.join(', ')}`);n.misItems=mis}
    if(n.floorItems&&g.querySelector('[data-k=floorItems]')){const f=get('floorItems');if(String(f)!==String(n.floorItems)){ch.push(`Holder has now: ${f.join(', ')||'nothing'}`);n.floorItems=f}}
-   if(!ch.length)return row?g.close():show(id);if(holder(n)&&n.status==='In stock')n.status='In use';n.hist.push({at,text:ch.join('; ')+' (edited by hand)'})}
+   if(!ch.length)return row?g.close():show(id);if(holder(n)&&n.status==='In stock')n.status='In use';else if(!holder(n)&&n.status==='In use')n.status='In stock';n.hist.push({at,text:ch.join('; ')+' (edited by hand)'})}
   else{n=merge(null,{...o,items:mis},'mis',at,'added by hand').d;if(!holder(n))n.status='In stock'}
   $('eGo').disabled=true;const p=devs.get(n.id)||null;
   try{await save(n);says();undoable(d?'Change saved.':'Device added.',new Map([[n.id,p]]));paint();if(row)g.close();else show(n.id)}catch(x){$('eGo').disabled=false;say(`Not saved because ${why(x)}.`);paint()}};
@@ -441,6 +450,7 @@ $('file').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)open(f)}
 const menu=o=>{$('mBox').hidden=!o;$('mBtn').setAttribute('aria-expanded',o)};$('mBtn').onclick=()=>menu($('mBox').hidden);
 addEventListener('click',e=>{if(!e.target.closest('.menu'))menu(false)});addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('mBox').hidden){menu(false);$('mBtn').focus()}});
 $('q').oninput=$('unit').onchange=()=>{shown=50;paint()};$('more').onclick=()=>{shown+=50;paint()};
+$('secs').onclick=e=>{const b=e.target.closest('[data-s]');if(b){sec=b.dataset.s;chip='all';shown=50;paint();$('secs').querySelector('[aria-pressed=true]').focus()}};
 $('chips').onclick=e=>{const b=e.target.closest('[data-c]');if(b){chip=b.dataset.c;shown=50;paint()}};
 $('locs').onclick=e=>{const b=e.target.closest('[data-u]');if(b){$('unit').value=b.dataset.u;chip='all';shown=50;paint();$('locs').querySelector('[aria-pressed=true]')?.focus()}};
 $('list').onclick=e=>{const b=e.target.closest('[data-id]'),x=e.target.closest('[data-ed]');if(x)form(x.dataset.ed,true);else if(b)show(b.dataset.id)};

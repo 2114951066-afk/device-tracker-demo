@@ -64,6 +64,7 @@ nav h2{display:none}#unit{display:none}
 @media(max-width:700px){#locs{display:none}#unit{display:block}}
 .figs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:20px 0 22px;border-block:1px solid var(--line)}
 .figs div{padding:14px 12px 14px 0}.figs b{display:block;font:700 34px/1.05 "Inter Tight",Inter,sans-serif}.figs .bad b{color:var(--red)}
+#secs{margin-bottom:20px}#secs button{font-weight:600}#kinds:not(:empty){margin:-10px 0 18px;font-size:15px}
 #head{font-size:clamp(26px,3vw,34px)}
 #note:not(:empty){margin-bottom:18px;padding:13px 16px;border-radius:8px;background:var(--panel)}
 #chips{margin-top:12px}
@@ -82,8 +83,10 @@ nav h2{display:none}#unit{display:none}
 <div class="wrap">
  <nav aria-label="Locations"><h2>Locations</h2><div class="row chips" id="locs"></div><select id="unit" aria-label="Location"></select></nav>
  <main>
+  <div class="row chips" id="secs" role="group" aria-label="Sections"></div>
   <h2 id="head">All devices</h2>
   <div class="figs" id="figs"></div>
+  <p id="kinds" class="soft"></p>
   <p id="note" role="status"></p>
   <section id="imp" hidden aria-live="polite"></section>
   <input type="search" id="q" aria-label="Search" placeholder="Search staff name, staff ID, IMEI or device">
