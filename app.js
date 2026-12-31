@@ -135,6 +135,7 @@ function tidy(o){
 
 /* ---------- device rules ---------- */
 const broken=d=>/broken|damag|crack|dead|bad|not work|fault/i.test(d.condition||'');
+const STATUS=s=>s==='In use'?'Running':s;
 const holder=d=>(d.staffId||d.name||'').toLowerCase();
 const missing=d=>d.misItems&&d.floorItems?d.misItems.filter(x=>!d.floorItems.includes(x)):[];
 const has=(a,x)=>!!a&&a.includes(x);
@@ -214,30 +215,33 @@ async function load(){
 /* ---------- screen ---------- */
 let queued=false;const draw=()=>{if(!queued){queued=true;setTimeout(()=>{queued=false;paint()},120)}};
 /* the three sections. Stock and Damage are devices in our own hands, so they have no staff */
-let sec='all';
-const SECS=[['all','All devices',()=>true],['stock','Stock',d=>d.status==='In stock'&&!broken(d)],['damage','Damage',d=>broken(d)&&!holder(d)&&d.status!=='Lost'&&d.status!=='Scrapped']];
+let sec='all';const own=()=>sec==='stock'||sec==='damage';
+const SECS=[['all','Running devices',d=>d.status==='In use'&&!(broken(d)&&!holder(d))],['stock','Stock',d=>d.status==='In stock'&&!broken(d)],['damage','Damage',d=>broken(d)&&!holder(d)&&d.status!=='Lost'&&d.status!=='Scrapped']];
+/* lost, scrapped and other devices. This button shows only when there are some */
+SECS.push(['other','Lost and other',d=>!SECS.slice(0,3).some(x=>x[2](d))]);
 function paint(){
  const every=[...devs.values()],all=every.filter(SECS.find(x=>x[0]===sec)[2]);anyMis=every.some(d=>d.misItems);
- $('secs').innerHTML=SECS.map(([k,t,f])=>`<button data-s="${k}" aria-pressed="${k===sec}"><span>${t}</span><span class="n">${ready?every.filter(f).length:'–'}</span></button>`).join('');
+ if(sec==='other'&&!every.some(SECS[3][2]))return sec='all',paint();
+ $('secs').innerHTML=SECS.filter(x=>x[0]!=='other'||every.some(x[2])).map(([k,t,f])=>`<button data-s="${k}" aria-pressed="${k===sec}"><span>${t}</span><span class="n">${ready?every.filter(f).length:'–'}</span></button>`).join('');
  const units=[...LOCS,...[...new Set(every.map(d=>d.unit).filter(x=>x&&!LOCS.includes(x)))].sort()],u=$('unit').value||want.unit||'';want.unit='';
  const cn=x=>all.filter(d=>d.unit===x).length;
  $('unit').innerHTML=`<option value="">All locations (${all.length})</option>`+units.map(x=>`<option value="${esc(x)}">${esc(x)} (${cn(x)})</option>`).join('');$('unit').value=units.includes(u)?u:'';
  /* everything below follows the selected location */
  const un=$('unit').value,here=un?all.filter(d=>d.unit===un):all;
- $('head').textContent=(sec==='all'?un||'All devices':(sec==='stock'?'Stock':'Damage')+(un?', '+un:''));
+ $('head').textContent=(sec==='all'?un||'Running devices':SECS.find(x=>x[0]===sec)[1]+(un?', '+un:''));
  $('locs').innerHTML=[['','All locations',all.length],...units.map(x=>[x,x,cn(x)])].map(([v,t,c])=>`<button data-u="${esc(v)}" aria-pressed="${v===un}"><span>${esc(t)}</span><span class="n" aria-label="${c} devices">${c}</span></button>`).join('');
  const F=new Map(all.map(d=>[d.id,flags(d)])),n=k=>here.filter(d=>F.get(d.id).some(f=>f[0]===k)).length;
- const kinds={};if(sec!=='all')for(const d of here){const k=(d.model||'No device name').trim();kinds[k]=(kinds[k]||0)+1}
+ const kinds={};if(own())for(const d of here){const k=(d.model||'No device name').trim();kinds[k]=(kinds[k]||0)+1}
  const top=Object.entries(kinds).sort((a,b)=>b[1]-a[1]);$('kinds').textContent=top.length>3?'Others: '+top.slice(3).map(([k,c])=>`${k} ${c}`).join(', '):'';
- $('q').placeholder=sec==='all'?'Search staff name, staff ID, IMEI or device':'Search IMEI or device';
- document.querySelector('#list thead tr').innerHTML=(sec==='all'?['SL','Staff ID','Staff Name','Device Name','IMEI No','Given Item','Line No','Condition','Location']:['SL','Device Name','IMEI No','Items','Location']).map(x=>`<th>${x}</th>`).join('')+'<th><span class="vh">Edit</span></th>';
- $('figs').innerHTML=(sec!=='all'?[[here.length,sec==='stock'?'in stock':'damaged',sec==='damage'],...top.slice(0,3).map(([k,c])=>[c,esc(k),0])]:[[here.length,here.length===1?'device':'devices',0],[here.filter(d=>d.status==='In use').length,'in use',0],[n('missing'),'item missing',1],[n('damaged'),'damaged',1]]).map(([v,t,b])=>`<div class="${b&&v?'bad':''}"><b>${ready?v:'–'}</b>${t}</div>`).join('');
- const cs=CHIPS.map(([k,t])=>[k,t,k==='all'?here.length:n(k)]).filter(c=>c[0]==='all'||c[2]||c[0]===chip);$('chips').hidden=sec!=='all'||cs.length<2;
+ $('q').placeholder=!own()?'Search staff name, staff ID, IMEI or device':'Search IMEI or device';
+ document.querySelector('#list thead tr').innerHTML=(!own()?['SL','Staff ID','Staff Name','Device Name','IMEI No','Given Item','Line No','Condition','Location']:['SL','Device Name','IMEI No','Items','Location']).map(x=>`<th>${x}</th>`).join('')+'<th><span class="vh">Edit</span></th>';
+ $('figs').innerHTML=(own()?[[here.length,sec==='stock'?'in stock':'damaged',sec==='damage'],...top.slice(0,3).map(([k,c])=>[c,esc(k),0])]:[[here.length,sec==='all'?'running':'lost and other',0],[n('missing'),'item missing',1],[n('damaged'),'damaged',1]]).map(([v,t,b])=>`<div class="${b&&v?'bad':''}"><b>${ready?v:'–'}</b>${t}</div>`).join('');
+ const cs=CHIPS.map(([k,t])=>[k,t,k==='all'?here.length:n(k)]).filter(c=>c[0]==='all'||c[2]||c[0]===chip);$('chips').hidden=own()||cs.length<2;
  $('chips').innerHTML=cs.map(([k,t,c])=>`<button data-c="${k}" aria-pressed="${k===chip}"><span>${t}</span><span class="n" aria-label="${c} devices">${c}</span></button>`).join('');
  const q=$('q').value.trim().toLowerCase(),bad=d=>F.get(d.id).some(f=>f[0]==='missing');
  const hit=here.filter(d=>(chip==='all'||F.get(d.id).some(f=>f[0]===chip))&&(!q||[d.name,d.staffId,d.imei,d.imei2,d.serial,d.model,d.line,d.dept].join(' ').toLowerCase().includes(q)))
   .sort((a,b)=>bad(b)-bad(a)||String(a.unit).localeCompare(b.unit)||String(a.line).localeCompare(b.line,undefined,{numeric:true})||String(a.name).localeCompare(b.name));
- document.querySelector('#list tbody').innerHTML=hit.slice(0,shown).map((d,i)=>{const f=F.get(d.id),it=d.misItems||d.floorItems||[],m=missing(d),ex=f.filter(x=>!['missing','damaged'].includes(x[0])).map(x=>x[1]).join(', ');if(sec!=='all')return`<tr>
+ document.querySelector('#list tbody').innerHTML=hit.slice(0,shown).map((d,i)=>{const f=F.get(d.id),it=d.misItems||d.floorItems||[],m=missing(d),ex=f.filter(x=>!['missing','damaged'].includes(x[0])).map(x=>x[1]).join(', ');if(own())return`<tr>
  <td data-l="SL">${i+1}</td>
  <td data-l="Device Name"><button data-id="${esc(d.id)}">${esc(d.model||'No device name')}</button>${d.status==='Repair'?'<div class="soft flag">In repair</div>':''}</td>
  <td data-l="IMEI No" class="num">${esc(d.imei||d.serial)}</td>
@@ -253,7 +257,7 @@ function paint(){
  <td data-l="Line No">${esc(d.line||'–')}</td>
  <td data-l="Condition"><span class="${f.some(x=>x[0]==='damaged')?'red':''}">${esc(d.condition||'–')}</span></td>
  <td data-l="Location">${esc(d.unit||'–')}</td>
- <td data-l="">${can()?`<button class="ed" data-ed="${esc(d.id)}" aria-label="Edit ${esc(d.name||d.imei||d.serial)}">Edit</button>`:''}</td></tr>`}).join('')||`<tr><td colspan="10">${!ready?'Loading…':sec!=='all'&&!all.length?(sec==='stock'?'No devices in stock yet.'+(can()?' Click Add device to start.':''):'No damaged devices.'+(can()?' Click Add device to add one.':'')):un&&!here.length?'No devices in '+esc(un)+' here.':every.length?'No device matches. Clear the search or filters.':can()?'No devices yet. Click Add device to start.':'No devices yet.'}</td></tr>`;
+ <td data-l="">${can()?`<button class="ed" data-ed="${esc(d.id)}" aria-label="Edit ${esc(d.name||d.imei||d.serial)}">Edit</button>`:''}</td></tr>`}).join('')||`<tr><td colspan="10">${!ready?'Loading…':own()&&!all.length?(sec==='stock'?'No devices in stock yet.'+(can()?' Click Add device to start.':''):'No damaged devices.'+(can()?' Click Add device to add one.':'')):un&&!here.length?'No devices in '+esc(un)+' here.':every.length?'No device matches. Clear the search or filters.':can()?'No devices yet. Click Add device to start.':'No devices yet.'}</td></tr>`;
  $('more').hidden=hit.length<=shown;$('cnt').textContent=ready?`${Math.min(shown,hit.length)} of ${hit.length} shown`:'';
  $('add').disabled=!ready||busy;
 }
@@ -344,13 +348,13 @@ function show(id){
  const off=me?.name||'';
  g.innerHTML=`<div class="row" style="justify-content:space-between;flex-wrap:nowrap"><h2>${esc(d.name||(holder(d)||d.status==='In use'?d.status:(d.model||'Device')+(broken(d)?', damaged':', '+d.status.toLowerCase())))}</h2><div class="row" style="justify-content:flex-end">${can()?'<button class="main" id="dEd">Edit</button><button id="dDel">Delete</button>':''}<button id="dX">Close</button></div></div>
  ${f.length?`<p class="red">${esc(f.map(x=>x[1]).join('. '))}</p>`:''}
- <dl>${[['Staff ID',d.staffId],['Staff Name',d.name],['Device Name',d.model],['IMEI No',d.imei],['Second IMEI',d.imei2],['Serial no.',d.serial],['Line No',d.line],['Location',d.unit],['Department',d.dept],['MIS gave',(d.misItems||[]).join(', ')],['Floor has',(d.floorItems||[]).join(', ')],['Condition',d.status==='In stock'?'':d.condition],['Issue date',d.issued],['Last seen on floor',day(d.seenAt)],['Status',d.status]].filter(x=>x[1]).map(([a,b])=>`<div><dt>${a}</dt><dd class="num">${esc(b)}</dd></div>`).join('')}</dl>
+ <dl>${[['Staff ID',d.staffId],['Staff Name',d.name],['Device Name',d.model],['IMEI No',d.imei],['Second IMEI',d.imei2],['Serial no.',d.serial],['Line No',d.line],['Location',d.unit],['Department',d.dept],['MIS gave',(d.misItems||[]).join(', ')],['Floor has',(d.floorItems||[]).join(', ')],['Condition',d.status==='In stock'?'':d.condition],['Issue date',d.issued],['Last seen on floor',day(d.seenAt)],['Status',STATUS(d.status)]].filter(x=>x[1]).map(([a,b])=>`<div><dt>${a}</dt><dd class="num">${esc(b)}</dd></div>`).join('')}</dl>
  ${d.sig?`<div class="box"><h3>Proof of receipt</h3>${d.sig.img?`<img class="sig" alt="Signature of ${esc(d.sig.name)}" src="${/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(d.sig.img)?d.sig.img:''}">`:''}<p>${esc(d.sig.name)} (${esc(d.sig.staffId)}) signed for <b>${esc(d.sig.items.join(', '))}</b> on ${day(d.sig.at)}. MIS officer: ${esc(d.sig.officer)}.</p></div>`:''}
  ${!d.sig&&d.misItems&&holder(d)?`<div class="box"><h3>Proof of receipt</h3><p>Signed on paper for <b>${esc(d.misItems.join(', '))}</b>. Keep the paper slip, because no signature is saved on this site.</p></div>`:''}
  ${can()&&d.status==='In use'&&holder(d)?`<details class="box" ${isSigned(d)?'':'open'}><summary>${d.sig?'Sign again':isSigned(d)?'Take signature on screen (optional)':'Take signature'}</summary><p>I, ${esc(d.name)}, have these items with me now:</p><div class="row ticks">${opts.map(x=>`<label><input type="checkbox" value="${esc(x)}" ${given.includes(x)&&!missing(d).includes(x)?'checked':''}>${esc(x)}</label>`).join('')}</div>
  <canvas id="pad" aria-label="Sign here"></canvas><p class="soft" style="margin:8px 0">Sign in the white box with a finger or mouse.</p><label>MIS officer name<input type="text" id="dOff" value="${esc(off)}"></label>
  <div class="row" style="margin-top:12px"><button class="main" id="dSign">Save signature</button><button id="dClr">Clear</button></div></details>`:''}
- <div class="box" ${can()?'':'hidden'}><label>Change status<select id="dSt">${['In use','In stock','Repair','Lost','Scrapped'].map(x=>`<option ${x===d.status?'selected':''}>${x}</option>`).join('')}</select></label><p class="soft">"In stock" means the device came back, so the holder is removed but stays in the history.</p><div><button id="dSave">Save status</button></div><p id="dMsg" role="status" class="red"></p></div>
+ <div class="box" ${can()?'':'hidden'}><label>Change status<select id="dSt">${['In use','In stock','Repair','Lost','Scrapped'].map(x=>`<option value="${x}" ${x===d.status?'selected':''}>${STATUS(x)}</option>`).join('')}</select></label><p class="soft">"In stock" means the device came back, so the holder is removed but stays in the history.</p><div><button id="dSave">Save status</button></div><p id="dMsg" role="status" class="red"></p></div>
  <div class="box"><h3>History</h3><ol>${[...d.hist].reverse().map(h=>`<li><div class="soft">${day(h.at)}${h.by?', '+esc(h.by):''}</div>${esc(h.text)}</li>`).join('')}</ol></div>`;
  if(!g.open)g.showModal();g.scrollTop=0;$('dX').onclick=()=>g.close();
  const put=async(btn,n)=>{btn.disabled=true;try{await save(n);paint();show(id)}catch(e){$('dMsg').textContent=`Not saved because ${why(e)}.`;btn.disabled=false}};
@@ -379,7 +383,7 @@ function show(id){
 const EDIT=[['staffId','Staff ID'],['name','Staff Name'],['model','Device Name'],['imei','IMEI No'],['line','Line No'],['condition','Condition'],['unit','Location'],['dept','Department'],['imei2','Second IMEI'],['serial','Serial no. (if no IMEI)'],['issued','Issue date']];
 const HIDE=/^(staffId|name|line|condition|dept|issued)$/;
 function form(id,row,give){
- const d=id?devs.get(id):null,short=!give&&sec!=='all'&&!(d&&holder(d)),g=$('dlg'),v=d||{condition:sec==='damage'?'Damaged':'Good',unit:$('unit').value},gave=d?d.misItems||d.floorItems||['Tab']:['Tab','Charger'];
+ const d=id?devs.get(id):null,short=!give&&own()&&!(d&&holder(d)),g=$('dlg'),v=d||{condition:sec==='damage'?'Damaged':'Good',unit:$('unit').value},gave=d?d.misItems||d.floorItems||['Tab']:['Tab','Charger'];
  const ticks=(k,a)=>`<div class="row ticks" data-k="${k}">${[...new Set([...PARTS,...a])].map(x=>`<label><input type="checkbox" value="${esc(x)}" ${a.includes(x)?'checked':''}>${esc(x)}</label>`).join('')}</div>`;
  const list=k=>`<datalist id="l-${k}">${[...new Set([...devs.values()].map(x=>x[k]).filter(Boolean))].sort().slice(0,200).map(x=>`<option value="${esc(x)}">`).join('')}</datalist>`;
  g.innerHTML=`<h2>${give?'Give to staff':d?'Edit device':sec==='stock'?'Add to Stock':sec==='damage'?'Add to Damage':'Add device'}</h2>${d?'':modes(false)}<form id="fm" autocomplete="off"><div class="map">${EDIT.map(([k,t])=>short&&HIDE.test(k)?`<input type="hidden" id="e-${k}" value="${esc(v[k]||'')}">`:k==='unit'?`<label>${t}${short?' (if you know it)':''}<select id="e-unit">${locOpts(v.unit||'','Choose location')}</select></label>`:`<label>${t}<input type="text" id="e-${k}" value="${esc(v[k]||'')}" ${/^(model|dept|line|condition)$/.test(k)?`list="l-${k}"`:''} ${/imei/.test(k)?'inputmode="numeric"':''}></label>`).join('')}${short?`<label>Section<select id="e-sec"><option value="stock">Stock</option><option value="damage" ${broken(v)?'selected':''}>Damage</option></select></label>`:''}</div>${['model','dept','line'].map(list).join('')}<datalist id="l-condition"><option value="Good"><option value="New"><option value="Damaged"></datalist>
