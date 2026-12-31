@@ -1,26 +1,34 @@
-/* Demo version: there is no server. Devices are kept only in this browser. */
+/* Preview without a server. The device list is encrypted (AES-256) in devices.locked.json and opens only with the password.
+   After that, the devices and any changes are kept only in this browser. */
 {
-const KEY='device-tracker-demo-1';
+const KEY='device-tracker-preview-1';
 const LOCATIONS=['DIP-CTL-Unit-1','DIP-CTL-Unit-2','DIP-CTL-Unit-3','DIP-CTL-Unit-4','DIP-CTL-Unit-5','DIP-CTL-Unit-6','CAL-Unit-1','CAL-Unit-2','CAL-Unit-3','CAL-Unit-4'];
-const check=s=>{let t=0;[...s].reverse().forEach((c,i)=>{let n=+c;if(i%2===0){n*=2;if(n>9)n-=9}t+=n});return s+(10-t%10)%10};
-function samples(){
- const M=['Samsung','Honor','Walton','Lenovo'],D={};
- for(let i=0;i<24;i++){
-  const imei=check('00000000'+String(100001+i*137)),floor=i===4?['Tab']:null,given=i%3?['Tab','Charger']:['Tab','Charger','Cover'];
-  D[imei]={v:1,doc:{id:imei,imei,imei2:'',serial:'',name:'Sample Person '+(i+1),staffId:String(90001+i),model:M[i%4],line:'Line '+(i+1),unit:LOCATIONS[i%10],dept:'',condition:i===9?'Damaged':i%2?'Good':'New',issued:'',status:'In use',misItems:given,floorItems:floor,seenAt:'',sig:null,past:[],hist:[{at:'2026-12-31T04:00:00Z',text:'Sample device'}]}};
- }
- return D;
-}
-let D;try{D=JSON.parse(localStorage.getItem(KEY))}catch{}
-D=D||samples();
+const $=i=>document.getElementById(i),un=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+try{localStorage.removeItem('device-tracker-demo-1')}catch{}
+let D=null;try{D=JSON.parse(localStorage.getItem(KEY))}catch{}
 const keep=()=>{try{localStorage.setItem(KEY,JSON.stringify(D));return true}catch{return false}};
-const say=(status,o)=>new Response(JSON.stringify(o),{status,headers:{'Content-Type':'application/json'}});
 const real=window.fetch.bind(window);
+async function unlock(password){
+ const r=await real('devices.locked.json',{cache:'no-cache'});if(!r.ok)throw Error('load');
+ const f=await r.json(),raw=await crypto.subtle.importKey('raw',new TextEncoder().encode(password),'PBKDF2',false,['deriveKey']);
+ const k=await crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt:un(f.salt),iterations:f.n},raw,{name:'AES-GCM',length:256},false,['decrypt']);
+ let plain;try{plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:un(f.iv)},k,un(f.data))}catch{throw Error('wrong')}
+ return JSON.parse(new TextDecoder().decode(plain));
+}
+const open=D?Promise.resolve():new Promise(done=>{
+ const g=$('gate');g.innerHTML='<form><h1>Device tracker</h1><p class="soft">Company staff only. Type the password you were given.</p><label>Password<input type="password" id="pw" autocomplete="current-password" autocapitalize="none" required></label><p id="pwMsg" class="red" role="alert"></p><button class="main">Open</button></form>';
+ $('pw').focus();
+ g.querySelector('form').onsubmit=async e=>{e.preventDefault();const b=g.querySelector('button'),m=$('pwMsg');b.disabled=true;m.textContent='';
+  try{D=await unlock($('pw').value.trim().toLowerCase());keep();g.innerHTML='<p style="color:#fff">Loading…</p>';done()}
+  catch(x){m.textContent=x.message==='wrong'?'Wrong password.':'The list could not be loaded. Check the internet connection and try again.';b.disabled=false}};
+});
+const say=(status,o)=>new Response(JSON.stringify(o),{status,headers:{'Content-Type':'application/json'}});
 window.fetch=async(url,o={})=>{
  if(!String(url).startsWith('/api/'))return real(url,o);
+ await open;
  const path=String(url).slice(5).split('?')[0],m=path.match(/^devices\/(.+)$/),body=o.body?JSON.parse(o.body):{};
- if(path==='me')return say(200,{user:{id:1,username:'demo',name:'Demo',role:'editor',active:1,must_change:0},setup:false,company:'Demo with made-up devices',open:false});
- if(path==='devices')return say(200,{rev:1,guest:false,full:true,items:Object.values(D),gone:[],locations:LOCATIONS,company:'Demo with made-up devices'});
+ if(path==='me')return say(200,{user:{id:1,username:'preview',name:'Preview',role:'editor',active:1,must_change:0},setup:false,company:'Preview',open:false});
+ if(path==='devices')return say(200,{rev:1,guest:false,full:true,items:Object.values(D),gone:[],locations:LOCATIONS,company:'Preview'});
  if(m){
   const id=decodeURIComponent(m[1]),old=D[id];
   if(o.method==='DELETE')delete D[id];
@@ -34,5 +42,5 @@ window.fetch=async(url,o={})=>{
  }
  return say(404,{code:'missing',message:'This part works only on the company server.'});
 };
-document.getElementById('demoReset').onclick=()=>{try{localStorage.removeItem(KEY)}catch{}location.reload()};
+$('demoReset').onclick=()=>{try{localStorage.removeItem(KEY)}catch{}location.reload()};
 }
