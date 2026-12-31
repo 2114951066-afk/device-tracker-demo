@@ -2,29 +2,27 @@
    Without a server, the admin login only decides which buttons a person sees. It protects no shared data, because every change stays in one browser.
    After that, the devices and any changes are kept only in this browser. */
 {
-const KEY='device-tracker-preview-1';
+const KEY='device-tracker-preview-2';
 const LOCATIONS=['DIP-CTL-Unit-1','DIP-CTL-Unit-2','DIP-CTL-Unit-3','DIP-CTL-Unit-4','DIP-CTL-Unit-5','DIP-CTL-Unit-6','CAL-Unit-1','CAL-Unit-2','CAL-Unit-3','CAL-Unit-4'];
 const $=i=>document.getElementById(i),un=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
-try{localStorage.removeItem('device-tracker-demo-1')}catch{}
-let D=null;try{D=JSON.parse(localStorage.getItem(KEY))}catch{}
+try{for(const k of['device-tracker-demo-1','device-tracker-preview-1','device-tracker-preview-1-admin'])localStorage.removeItem(k)}catch{}
+let D=null,pass='';try{const s=JSON.parse(localStorage.getItem(KEY));if(s){D=s.devices;pass=s.admin}}catch{}
 const AKEY=KEY+'-admin';let admin=false;try{admin=!!D&&localStorage.getItem(AKEY)==='1'}catch{}
 const setAdmin=on=>{admin=on;try{on?localStorage.setItem(AKEY,'1'):localStorage.removeItem(AKEY)}catch{}};
-const keep=()=>{try{localStorage.setItem(KEY,JSON.stringify(D));return true}catch{return false}};
+const keep=()=>{try{localStorage.setItem(KEY,JSON.stringify({devices:D,admin:pass}));return true}catch{return false}};
 const real=window.fetch.bind(window);
-async function unlock(file,password){
- const r=await real(file,{cache:'no-cache'});if(!r.ok)throw Error('load');
+async function unlock(password){
+ const r=await real('devices.locked.json',{cache:'no-cache'});if(!r.ok)throw Error('load');
  const f=await r.json(),raw=await crypto.subtle.importKey('raw',new TextEncoder().encode(password),'PBKDF2',false,['deriveKey']);
  const k=await crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt:un(f.salt),iterations:f.n},raw,{name:'AES-GCM',length:256},false,['decrypt']);
  let plain;try{plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:un(f.iv)},k,un(f.data))}catch{throw Error('wrong')}
  return JSON.parse(new TextDecoder().decode(plain));
 }
 const open=D?Promise.resolve():new Promise(done=>{
- const g=$('gate');g.innerHTML='<form><h1>Device tracker</h1><p class="soft">Company staff only. Type the password you were given.</p><label>Password<input type="password" id="pw" autocomplete="current-password" autocapitalize="none" required></label><p id="pwMsg" class="red" role="alert"></p><button class="main">Open</button></form>';
+ const g=$('gate');g.innerHTML='<form><h1>Device tracker</h1><p class="soft">Company staff only. Type the viewing password you were given. If you are the admin, click Log in on the next page.</p><label>Viewing password<input type="password" id="pw" autocomplete="current-password" autocapitalize="none" required></label><p id="pwMsg" class="red" role="alert"></p><button class="main">Open</button></form>';
  $('pw').focus();
  g.querySelector('form').onsubmit=async e=>{e.preventDefault();const b=g.querySelector('button'),m=$('pwMsg');b.disabled=true;m.textContent='';
-  try{const p=$('pw').value.trim().toLowerCase();let boss=false;
-   try{D=await unlock('devices.locked.json',p)}catch(x){if(x.message!=='wrong')throw x;D=await unlock('devices.locked.json',(await unlock('admin.locked.json',p)).view);boss=true}
-   keep();setAdmin(boss);g.innerHTML='<p style="color:#fff">Loading…</p>';done()}
+  try{const s=await unlock($('pw').value.trim().toLowerCase());D=s.devices;pass=s.admin;keep();setAdmin(false);g.innerHTML='<p style="color:#fff">Loading…</p>';done()}
   catch(x){m.textContent=x.message==='wrong'?'Wrong password.':'The list could not be loaded. Check the internet connection and try again.';b.disabled=false}};
 });
 const say=(status,o)=>new Response(JSON.stringify(o),{status,headers:{'Content-Type':'application/json'}});
@@ -38,7 +36,7 @@ window.fetch=async(url,o={})=>{
   return say(200,{user:admin?{id:1,username:'admin',name:'Admin',role:'editor',active:1,must_change:0}:null,setup:false,company:'Preview',open:true});
  }
  if(path==='login'){
-  if(String(body.username).toLowerCase()==='admin')try{await unlock('admin.locked.json',String(body.password).trim().toLowerCase());setAdmin(true);return say(200,{ok:true})}catch(x){if(x.message!=='wrong')return say(500,{code:'load',message:'The login could not be checked. Try again.'})}
+  if(String(body.username).toLowerCase()==='admin'&&String(body.password)===pass){setAdmin(true);return say(200,{ok:true})}
   return say(403,{code:'wrong',message:'Wrong username or password.'});
  }
  if(path==='logout'){setAdmin(false);return say(200,{ok:true})}
