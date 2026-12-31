@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Device tracker</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<style>
+@font-face{font-family:Inter;font-weight:400;src:url(inter-latin-400-normal.woff2)}@font-face{font-family:Inter;font-weight:500;src:url(inter-latin-500-normal.woff2)}@font-face{font-family:Inter;font-weight:600;src:url(inter-latin-600-normal.woff2)}@font-face{font-family:"Inter Tight";font-weight:700;src:url(inter-tight-latin-700-normal.woff2)}
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0c1816);--ink:light-dark(#10211f,#e9f2ef);--soft:light-dark(#52635f,#a3b8b2);--line:light-dark(#dbe3e0,#26403a);--red:light-dark(#b3301c,#ff8f7c);--panel:light-dark(#f2f6f4,#142824);--btn:light-dark(#00463c,#e6f5c8);--btnink:light-dark(#fff,#00352d)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Inter Tight",Inter,sans-serif;font-weight:700;line-height:1.1;margin:0}
+h2{font-size:26px}h3{font-size:19px}p{margin:0}a{color:inherit}
+button,select,input{font:inherit;color:inherit}
+button{min-height:44px;padding:9px 16px;border:1px solid var(--line);border-radius:6px;background:none;cursor:pointer;font-weight:500}
+button.main{background:var(--btn);color:var(--btnink);border-color:var(--btn)}
+button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:3px solid #ff6f59;outline-offset:2px}
+input[type=text],input[type=search],input[type=password],select{min-height:44px;width:100%;padding:8px 11px;border:1px solid var(--line);border-radius:6px;background:var(--bg)}
+.soft{color:var(--soft);font-size:14px}.red{color:var(--red);font-weight:600}.num{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}[hidden]{display:none!important}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.chips button{display:inline-flex;align-items:center;gap:10px;padding:8px 9px 8px 13px}.chips button[aria-pressed=true]{background:var(--btn);color:var(--btnink);border-color:var(--btn)}
+.n{min-width:28px;padding:1px 8px;border-radius:99px;background:color-mix(in srgb,currentColor 14%,transparent);font-size:14px;font-weight:600;text-align:center}
+table{width:100%;border-collapse:collapse}th{text-align:start;font-size:14px;color:var(--soft);font-weight:500}
+td,th{padding:12px 14px 12px 0;border-bottom:1px solid var(--line);vertical-align:top}
+@media(max-width:700px){.stack thead{display:none}.stack tr{display:grid;padding-block:12px;border-bottom:1px solid var(--line)}.stack tbody td{display:flow-root;border:0;padding:3px 0 3px 7.5em;text-align:start}.stack td::before{content:attr(data-l);float:left;width:7em;margin-left:-7.5em;color:var(--soft);font-size:14px}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<noscript><p style="padding:24px">This site needs JavaScript. Turn it on in the browser and reload.</p></noscript>
+<style>
+#gate{min-height:100dvh;display:grid;place-items:center;padding:24px 16px;background:#00463c}
+#gate form{display:grid;gap:14px;width:min(420px,100%);padding:clamp(22px,5vw,36px);border-radius:10px;background:var(--bg)}
+#gate label,.fields label{display:grid;gap:4px;font-size:15px}#gate h1{font-size:30px}
+.fields{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(190px,1fr))}
+.list{border-top:1px solid var(--line)}.list>div{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--line)}.list select{width:auto}.list .off{opacity:.6}
+</style>
+<div id="gate"><p style="color:#fff">Loading…</p></div>
+
+
+<style>
+.bar{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;padding:12px clamp(16px,2.4vw,32px);background:#00463c;color:#fff}
+.bar h1{display:flex;gap:11px;align-items:center;font-size:24px;margin-right:auto}.bar svg{flex:none}.bar small{display:block;margin-top:3px;font:400 14px/1.2 Inter,sans-serif;color:#cfe3dc}.bar small:empty{display:none}
+.bar button{border-color:#7fb3a4}.bar #add{background:#e6f5c8;color:#00352d;border-color:#e6f5c8;font-weight:600}
+#live{font-size:15px;color:#d6e8e2}#live b{color:#fff;font-weight:600}#live.bad{color:#ffc3b8}
+.menu{position:relative}.menu>div{position:absolute;right:0;top:50px;z-index:6;width:240px;padding:6px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);box-shadow:0 8px 28px #0004}
+.menu>div p{padding:8px 16px;border-bottom:1px solid var(--line);margin-bottom:4px}.menu>div button{display:block;width:100%;border:0;text-align:start}.menu>div button:hover{background:var(--panel)}
+@media(max-width:700px){.bar h1{width:100%}#live{width:100%;order:9}.bar #add{flex:1}}
+</style>
+<div id="app" hidden>
+<style>#aPass,#aOut{display:none!important}.demo{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;padding:8px clamp(16px,2.4vw,32px);background:#e6f5c8;color:#00352d;font-size:15px}.demo button{min-height:44px;padding:6px 12px;border-color:#00352d}</style>
+<div class="demo"><span><b>Demo.</b> These devices are made up. What you add is saved only in this browser, so other people don't see it.</span><button id="demoReset">Start again</button></div>
+<header class="bar">
+ <h1><svg width="22" height="28" viewBox="0 0 22 28" aria-hidden="true"><rect x="1" y="1" width="20" height="26" rx="3.5" fill="#e6f5c8"/><rect x="4" y="4.5" width="14" height="16.5" rx="1" fill="#00463c"/><path d="M7.2 12.6l2.7 2.7 5-5.2" fill="none" stroke="#e6f5c8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="11" cy="24" r="1.2" fill="#00463c"/></svg><span>Device tracker<small id="co"></small></span></h1>
+ <span id="live" role="status">Loading…</span>
+ <button id="in" hidden>Log in</button>
+ <button id="add" hidden>Add device</button>
+ <div class="menu"><button id="mBtn" aria-expanded="false" aria-controls="mBox">Menu</button><div id="mBox" hidden><p class="soft" id="me"></p><button id="exp">Download all devices</button><div id="adm" hidden><button id="aUsers">Users</button><button id="aLoc">Settings</button><button id="aLog">Change record</button><button id="aBack">Backups</button></div><button id="aPass">Change password</button><button id="aOut">Log out</button></div></div>
+</header>
+
+<style>
+.wrap{display:grid;gap:22px;padding:22px clamp(16px,2.4vw,32px) 48px;max-width:1500px}
+nav h2{display:none}#unit{display:none}
+@media(min-width:1180px){.wrap{grid-template-columns:230px minmax(0,1fr);gap:36px;padding-top:28px}nav h2{display:block;font:500 14px/1.4 Inter,sans-serif;color:var(--soft);margin-bottom:8px}#locs{display:grid;gap:2px}#locs button{justify-content:space-between;width:100%;border-color:transparent;padding-left:12px}#locs button:hover{background:var(--panel)}#locs button[aria-pressed=true]{background:var(--btn)}}
+@media(max-width:700px){#locs{display:none}#unit{display:block}}
+.figs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:20px 0 22px;border-block:1px solid var(--line)}
+.figs div{padding:14px 12px 14px 0}.figs b{display:block;font:700 34px/1.05 "Inter Tight",Inter,sans-serif}.figs .bad b{color:var(--red)}
+#head{font-size:clamp(26px,3vw,34px)}
+#note:not(:empty){margin-bottom:18px;padding:13px 16px;border-radius:8px;background:var(--panel)}
+#chips{margin-top:12px}
+#list{margin-top:10px}#list td button{border:0;padding:0;min-height:0;font-weight:600;text-decoration:underline;text-underline-offset:3px;text-align:start}
+#list td .ed{min-height:36px;margin-block:-6px;padding:4px 14px;border:1px solid var(--line);font-weight:500;text-decoration:none}#list td .ed:hover{background:var(--panel)}
+#list td:last-child,#list th:last-child{padding-right:0;text-align:end}
+#list .flag{font-size:14px}
+@media(min-width:701px){#list .num{white-space:nowrap}#list tbody tr:hover{background:color-mix(in srgb,var(--panel) 60%,transparent)}}
+@media(min-width:701px){#list{font-size:15px}#list td,#list th{padding-right:10px}#prev .num{white-space:nowrap}}
+@media(min-width:900px){#list td:nth-child(7),#list td:nth-child(9){white-space:nowrap}}
+@media(max-width:700px){.figs{grid-template-columns:1fr 1fr}#list td button{min-height:44px}#list td:last-child{text-align:start}#list td .ed{min-height:44px;margin-block:4px 0;padding:8px 22px}}
+#imp{display:grid;gap:18px;margin-bottom:24px;padding:20px;border-radius:8px;background:var(--panel)}
+.map{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px;margin-top:12px}.map label{font-size:14px;display:grid;gap:4px}
+#prev{max-height:420px;overflow:auto}summary{cursor:pointer;min-height:44px;padding-top:10px;font-weight:500}
+</style>
+<div class="wrap">
+ <nav aria-label="Locations"><h2>Locations</h2><div class="row chips" id="locs"></div><select id="unit" aria-label="Location"></select></nav>
+ <main>
+  <h2 id="head">All devices</h2>
+  <div class="figs" id="figs"></div>
+  <p id="note" role="status"></p>
+  <section id="imp" hidden aria-live="polite"></section>
+  <input type="search" id="q" aria-label="Search" placeholder="Search staff name, staff ID, IMEI or device">
+  <div class="row chips" id="chips"></div>
+  <table class="stack" id="list"><thead><tr><th>SL</th><th>Staff ID</th><th>Staff Name</th><th>Device Name</th><th>IMEI No</th><th>Given Item</th><th>Line No</th><th>Condition</th><th>Location</th><th><span class="vh">Edit</span></th></tr></thead><tbody></tbody></table>
+  <div class="row" style="margin-top:16px"><button id="more">Show more</button><span class="soft" id="cnt"></span></div>
+ </main>
+</div>
+</div>
+<select id="kind" hidden><option value="mis">MIS list</option><option value="floor">Floor check</option></select>
+<input type="file" id="file" accept=".xlsx,.xls,.csv" hidden>
+
+<style>
+dialog{width:min(720px,calc(100vw - 24px));max-height:92dvh;overflow:auto;border:0;border-radius:10px;padding:clamp(18px,4vw,30px);background:var(--bg);color:var(--ink)}
+textarea{display:block;width:100%;height:min(300px,40dvh);padding:11px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:inherit;font:15px/1.6 Inter,system-ui,sans-serif;white-space:pre;overflow:auto;resize:vertical}
+dialog::backdrop{background:#001f1acc}
+dialog>*+*{margin-top:20px}
+dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px 20px;margin-bottom:0}dt{font-size:14px;color:var(--soft)}dd{margin:0;font-weight:500}
+#pad{display:block;width:100%;height:150px;background:#fff;border:1px solid var(--line);border-radius:6px;touch-action:none;cursor:crosshair}
+.sig{background:#fff;border-radius:6px;border:1px solid var(--line);max-width:240px;width:100%}
+.ticks label{display:flex;gap:8px;align-items:center;min-height:44px}.ticks input{width:20px;height:20px;accent-color:#00463c}
+.box{border-top:1px solid var(--line);padding-top:18px;display:grid;gap:12px}
+dialog ol{margin-bottom:0;padding:0;list-style:none}dialog ol li{padding:8px 0;border-bottom:1px solid var(--line)}dialog ol.steps{list-style:decimal;padding-left:22px}dialog ol.steps li{border:0;padding:4px 0}
+#undo{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:5;display:flex;gap:14px;align-items:center;width:max-content;max-width:calc(100vw - 24px);padding:8px 8px 8px 16px;border-radius:8px;background:#00352d;color:#fff;box-shadow:0 4px 18px #0006}
+#undo button{border-color:#7fb3a4}
+</style>
+<div id="undo" role="status" hidden><span id="uTxt"></span><button id="uGo">Undo</button><button id="uNo">Close</button></div>
+<dialog id="dlg" aria-label="Device record"></dialog>
+<script src="xlsx.js"></script>
+<script src="demo.js"></script>
+<script src="app.js"></script>
+</body></html>
