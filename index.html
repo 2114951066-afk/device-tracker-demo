@@ -48,7 +48,7 @@ td,th{padding:12px 14px 12px 0;border-bottom:1px solid var(--line);vertical-alig
 </style>
 <div id="app" hidden>
 <style>#aPass{display:none!important}.demo{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;padding:8px clamp(16px,2.4vw,32px);background:#e6f5c8;color:#00352d;font-size:15px}.demo button{min-height:44px;padding:6px 12px;border-color:#00352d}</style>
-<div class="demo"><span id="demoText"></span><button id="demoReset">Undo my changes and lock</button></div>
+<div class="demo" id="demoBar" hidden><span><b>Admin.</b> For now, what you change is saved only in this browser. Other people do not see it yet.</span><button id="demoReset">Undo my changes</button></div>
 <header class="bar">
  <h1><svg width="22" height="28" viewBox="0 0 22 28" aria-hidden="true"><rect x="1" y="1" width="20" height="26" rx="3.5" fill="#e6f5c8"/><rect x="4" y="4.5" width="14" height="16.5" rx="1" fill="#00463c"/><path d="M7.2 12.6l2.7 2.7 5-5.2" fill="none" stroke="#e6f5c8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="11" cy="24" r="1.2" fill="#00463c"/></svg><span>Device tracker<small id="co"></small></span></h1>
  <span id="live" role="status">Loading…</span>
